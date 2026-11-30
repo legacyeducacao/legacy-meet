@@ -1,7 +1,8 @@
 /**
  * Reuniões atingidas por uma edição/cancelamento conforme o escopo
  * ("somente este", "este e os seguintes", "todos"), mais a checagem de
- * permissão. Só reuniões agendadas (status scheduled) mudam.
+ * permissão. Só reuniões agendadas (status scheduled) mudam; a edição aceita
+ * também a reunião em andamento (opção emAndamento), só ela e sem a série.
  *
  * Permissão (o login é o mesmo do Legacy Plan, então ter sessão não basta):
  * - só a equipe do Meet (isStaff);
@@ -18,7 +19,7 @@ import { createAdminSupabase } from '@/lib/supabase/admin';
 import { podeGerenciarKickoff, type CurrentUser } from '@/lib/auth';
 import { autorizarEmpresaDaReuniao } from '@/lib/meetingTenantAccess';
 import { ehSessaoDeKickoff } from '@/lib/kickoff/servidor';
-import { podeAlterarReuniao } from './regras';
+import { editavelEmAndamento, podeAlterarReuniao } from './regras';
 import { lerSetorReuniao, type SetorReuniao } from '@/lib/setorReuniao';
 import type { Escopo } from './tipos';
 
@@ -47,7 +48,12 @@ const setorDe = (l: LinhaAlvo): SetorReuniao => {
   return lerSetorReuniao(s?.sector);
 };
 
-export async function resolverAlvos(user: CurrentUser, id: string, escopo: Escopo): Promise<Alvos> {
+export async function resolverAlvos(
+  user: CurrentUser,
+  id: string,
+  escopo: Escopo,
+  opts: { emAndamento?: boolean } = {},
+): Promise<Alvos> {
   if (!user.isStaff) return { ok: false, status: 403, message: 'Sem permissão para alterar reuniões' };
   const admin = createAdminSupabase();
   const { data: base } = await admin.from('meetings').select(COLS).eq('id', id).maybeSingle();
@@ -72,6 +78,9 @@ export async function resolverAlvos(user: CurrentUser, id: string, escopo: Escop
     const empresa = await autorizarEmpresaDaReuniao(user, setor, b.tenant_id);
     if (!empresa.ok) return { ok: false, status: empresa.status, message: empresa.message };
   }
+  // Em andamento (ex.: criada em "Nova reunião", que já nasce 'live'): título e
+  // término mudam, só esta reunião. Sessão de kickoff não tem sala, fica de fora.
+  if (opts.emAndamento && !kickoff && editavelEmAndamento(b.status, b.scheduled_start_at)) return { ok: true, base: b, alvos: [b], kickoff };
   if (b.status !== 'scheduled') return { ok: false, status: 400, message: 'Só reuniões agendadas podem ser alteradas' };
 
   if (escopo === 'esta' || !b.recurrence_parent_id) return { ok: true, base: b, alvos: [b], kickoff };

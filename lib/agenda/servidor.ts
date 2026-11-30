@@ -23,7 +23,7 @@ import {
   type TipoConflito,
 } from '@/lib/agenda-engine';
 import { funcaoParaSetor } from '@/lib/comercial/funcao';
-import { podeAlterarReuniao } from './regras';
+import { editavelEmAndamento, podeAlterarReuniao } from './regras';
 import type { Calendario, EventoDTO, FeriadoDTO, StatusReuniao } from './tipos';
 import { sessaoParaEvento, type LinhaSessaoTurma } from './turmas';
 
@@ -109,6 +109,13 @@ type LinhaReuniao = {
 
 export function reuniaoParaEvento(r: LinhaReuniao, user: Usuario, rotulo?: string | null): EventoDTO {
   const sec = pick(r.meet_meeting_sector);
+  const podeAlterar = podeAlterarReuniao({
+    userId: user.id,
+    isAdmin: user.isAdmin,
+    hostId: r.host_id,
+    setor: sec?.sector,
+    coHostIds: (r.meet_meeting_hosts ?? []).map((h) => h.user_id),
+  });
   const inicio = new Date(r.scheduled_start_at);
   const fim = r.scheduled_end_at ? new Date(r.scheduled_end_at) : new Date(inicio.getTime() + 3_600_000);
   return {
@@ -130,15 +137,9 @@ export function reuniaoParaEvento(r: LinhaReuniao, user: Usuario, rotulo?: strin
     gravar: r.recording_enabled !== false,
     transcrever: r.auto_transcribe !== false,
     onboarding: sec?.onboarding === true,
-    podeEditar:
-      r.status === 'scheduled' &&
-      podeAlterarReuniao({
-        userId: user.id,
-        isAdmin: user.isAdmin,
-        hostId: r.host_id,
-        setor: sec?.sector,
-        coHostIds: (r.meet_meeting_hosts ?? []).map((h) => h.user_id),
-      }),
+    podeEditar: r.status === 'scheduled' && podeAlterar,
+    // "Nova reunião" (tela inicial) já nasce em andamento: sem isto não havia como editar.
+    podeEditarEmAndamento: editavelEmAndamento(r.status, r.scheduled_start_at) && podeAlterar,
   };
 }
 

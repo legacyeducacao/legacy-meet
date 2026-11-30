@@ -41,12 +41,16 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const b = ((await req.json().catch(() => null)) ?? {}) as Corpo;
   const escopo: Escopo = b.escopo === 'seguintes' || b.escopo === 'todas' ? b.escopo : 'esta';
 
-  const r = await resolverAlvos(user, id, escopo);
+  const r = await resolverAlvos(user, id, escopo, { emAndamento: true });
   if (!r.ok) return new NextResponse(r.message, { status: r.status });
   const { base, alvos } = r;
+  const emAndamento = base.status === 'live';
 
   const iniBase = new Date(base.scheduled_start_at).getTime();
   const novoIni = b.inicio ? new Date(b.inicio).getTime() : iniBase;
+  if (emAndamento && novoIni !== iniBase) {
+    return new NextResponse('A reunião já começou: dá para mudar o título e o horário de término, não o início', { status: 400 });
+  }
   const novoFim = b.fim ? new Date(b.fim).getTime() : novoIni + (fimDe(base) - iniBase);
   if (isNaN(novoIni) || isNaN(novoFim) || novoFim <= novoIni) return new NextResponse('Horário inválido', { status: 400 });
   if (novoFim - novoIni > 12 * 3_600_000) return new NextResponse('Reunião longa demais (máximo 12 h)', { status: 400 });
@@ -101,7 +105,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         ...(titulo ? { title: titulo } : {}),
       })
       .eq('id', n.a.id)
-      .eq('status', 'scheduled');
+      .eq('status', n.a.status === 'live' ? 'live' : 'scheduled');
     if (error) return new NextResponse('Falha ao salvar: ' + error.message, { status: 500 });
   }
 
@@ -118,7 +122,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   if (registrar.length) await registrarSobreposicoes(registrar, user.id, motivo, (ref) => ref);
 
-  await atualizarSerie(escopo, base, alvos.map((a) => a.id), delta, duracao, titulo);
+  // Em andamento só esta reunião muda: a série fica como está.
+  if (!emAndamento) await atualizarSerie(escopo, base, alvos.map((a) => a.id), delta, duracao, titulo);
 
   // Google Agenda em segundo plano (avisa os convidados). Não fatal.
   after(async () => {

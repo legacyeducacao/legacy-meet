@@ -50,6 +50,8 @@ export interface EventoDTO {
   turma?: string | null;
   /** Pode mover, editar e excluir. */
   podeEditar: boolean;
+  /** Reunião em andamento: o anfitrião ainda muda o título e o término (só pelo formulário). */
+  podeEditarEmAndamento?: boolean;
   /** Sessão de kickoff do Impulsão (reunião da agenda sem sala do Meet). */
   tipoEvento?: 'kickoff_impulsao';
   /** Configuração da sessão de kickoff: só para quem gerencia kickoffs. */

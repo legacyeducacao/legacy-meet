@@ -406,7 +406,8 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     const ev = eventos.find((e) => e.id === v.id);
     if (!ev) return false;
     let esc: Escopo = 'esta';
-    if (v.recorrente) {
+    // Em andamento só esta reunião muda (o servidor também limita).
+    if (v.recorrente && !v.emAndamento) {
       const r = await perguntarEscopo('Editar evento recorrente');
       if (!r) return false;
       esc = r;
@@ -537,7 +538,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
   };
   const valoresDe = (ev: EventoDTO, comId: boolean): ValoresEvento => ({
     ...valoresIniciais(new Date(ev.inicio), new Date(ev.fim), ev.setor ?? setorPadrao),
-    ...(comId ? { id: ev.id, recorrente: !!ev.serieId } : {}),
+    ...(comId ? { id: ev.id, recorrente: !!ev.serieId, emAndamento: ev.status === 'live' } : {}),
     titulo: ev.titulo,
     tenantId: ev.tenantId ?? '',
     gravar: ev.gravar ?? true,

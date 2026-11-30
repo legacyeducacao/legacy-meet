@@ -38,6 +38,19 @@ export function podeAlterarReuniao(r: {
 }
 
 /**
+ * Reunião em andamento que ainda dá para editar (título e término). "Nova reunião"
+ * na tela inicial já nasce em andamento (ticket LGC-000091). O limite de 12 h
+ * (duração máxima de uma reunião) deixa de fora as que ficaram presas em
+ * andamento sem nunca terem sido encerradas.
+ */
+export const LIMITE_EM_ANDAMENTO_MS = 12 * 3_600_000;
+export function editavelEmAndamento(status: string | null | undefined, inicioISO: string, agora = Date.now()): boolean {
+  if (status !== 'live') return false;
+  const ini = Date.parse(inicioISO);
+  return !isNaN(ini) && agora - ini <= LIMITE_EM_ANDAMENTO_MS;
+}
+
+/**
  * Avisos que só pedem confirmação, sem motivo: feriado e fora do expediente (fim de
  * semana, noite). Se o admin configurar um deles como bloqueante, vale o bloqueio.
  */

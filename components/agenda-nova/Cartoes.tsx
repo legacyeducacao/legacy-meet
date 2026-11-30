@@ -187,7 +187,7 @@ export function DetalhesEvento({
                 <Link2 className="h-4 w-4" /> Link
               </Button>
             )}
-            {evento.podeEditar && (
+            {(evento.podeEditar || evento.podeEditarEmAndamento) && (
               <Button size="sm" variant="outline" onClick={onEditar} aria-label="Editar">
                 <Pencil className="h-4 w-4" /> Editar
               </Button>

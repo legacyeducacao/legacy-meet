@@ -348,3 +348,70 @@ describe('Sessão de kickoff com reservas (M2): edição e cancelamento passam p
     expect(state.chamadas).toEqual([]);
   });
 });
+
+// Ticket LGC-000091 (30/11/2026): reunião criada em "Nova reunião" (tela inicial)
+// já nasce em andamento ('live') e a agenda não deixava editar nada.
+describe('Reunião em andamento', () => {
+  // Começou há 10 min, com segundos no horário (como a "Nova reunião" grava).
+  const ms = Date.now() - 10 * 60_000;
+  const agora = new Date(ms - (ms % 60_000) + 34_910).toISOString();
+  const depois = (min: number) => new Date(Date.parse(agora) + min * 60_000).toISOString();
+  const emAndamento = (o: Partial<Linha> = {}) =>
+    reuniao('ao-vivo', { status: 'live', scheduled_start_at: agora, scheduled_end_at: depois(60), ...o });
+  const editar = (body: Record<string, unknown>) => PATCH(req(body), params('ao-vivo'));
+  const linha = () => state.tabelas.meetings.find((m) => m.id === 'ao-vivo')!;
+
+  beforeEach(() => {
+    state.tabelas.meetings.push(emAndamento());
+  });
+
+  it('o anfitrião muda o título e o horário de término', async () => {
+    state.user = executorX;
+    const res = await editar({ titulo: 'Atual Center - Extra', inicio: agora, fim: depois(90) });
+    expect(res.status).toBe(200);
+    expect(linha()).toMatchObject({ title: 'Atual Center - Extra', status: 'live', scheduled_start_at: agora, scheduled_end_at: depois(90) });
+  });
+
+  it('o início não muda (a reunião já começou)', async () => {
+    state.user = executorX;
+    const res = await editar({ inicio: depois(300), fim: depois(360) });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/já começou/);
+    expect(linha().scheduled_start_at).toBe(agora);
+  });
+
+  it('em série, só esta reunião muda', async () => {
+    state.user = executorX;
+    linha().recurrence_parent_id = 's1';
+    expect((await editar({ titulo: 'Só esta', escopo: 'todas' })).status).toBe(200);
+    expect(linha().title).toBe('Só esta');
+    expect(titulo('s1')).toBe('s1');
+    expect(titulo('s1-2')).toBe('s1-2');
+  });
+
+  it('quem não é anfitrião continua sem editar', async () => {
+    state.user = executorY;
+    expect((await editar({ titulo: 'x' })).status).toBe(403);
+    expect(linha().title).toBe('ao-vivo');
+  });
+
+  it('cancelar continua só para reunião agendada', async () => {
+    state.user = executorX;
+    expect((await CANCELAR(req({ escopo: 'esta' }), params('ao-vivo'))).status).toBe(400);
+    expect(linha().status).toBe('live');
+  });
+
+  it('presa em andamento há mais de 12 h (nunca encerrada): sem edição', async () => {
+    state.user = executorX;
+    linha().scheduled_start_at = new Date(Date.now() - 13 * 3_600_000).toISOString();
+    expect((await editar({ titulo: 'x' })).status).toBe(400);
+    expect(linha().title).toBe('ao-vivo');
+  });
+
+  it('reunião encerrada continua sem edição', async () => {
+    state.user = executorX;
+    linha().status = 'ended';
+    expect((await editar({ titulo: 'x' })).status).toBe(400);
+    expect(linha().title).toBe('ao-vivo');
+  });
+});

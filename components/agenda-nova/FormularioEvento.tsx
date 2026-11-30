@@ -32,6 +32,8 @@ export interface ValoresEvento {
   /** Presente = edição de uma reunião existente (só título e horário mudam). */
   id?: string;
   recorrente?: boolean;
+  /** Edição de reunião em andamento: o dia e o início ficam travados. */
+  emAndamento?: boolean;
   titulo: string;
   setor: SetorReuniao;
   tenantId: string;
@@ -111,6 +113,7 @@ export function FormularioEvento({
   const [erro, setErro] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const edicao = !!v.id;
+  const emAndamento = edicao && v.emAndamento === true;
   const kickoff = v.tipo === 'kickoff_impulsao';
   const pedeCloser = sdr && !edicao && !kickoff && v.setor === 'comercial';
   const escolherCloser = React.useCallback((id: string) => setV((x) => ({ ...x, closerId: id || undefined })), []);
@@ -119,12 +122,14 @@ export function FormularioEvento({
   const setRep = (r: Partial<Repeticao>) => set('repeticao', { ...rep, ...r });
 
   const inicio = React.useMemo(() => {
+    // Em andamento o início não muda: mantém o instante exato (pode ter segundos).
+    if (emAndamento) return inicial.inicio;
     try {
       return instante(data, horaIni, tz);
     } catch {
       return null;
     }
-  }, [data, horaIni, tz]);
+  }, [data, horaIni, tz, emAndamento, inicial.inicio]);
   const fim = React.useMemo(() => {
     try {
       const f = instante(data, horaFim, tz);
@@ -354,17 +359,20 @@ export function FormularioEvento({
           <div className="grid grid-cols-[1fr_auto_auto] gap-2">
             <div className="space-y-1.5">
               <Label htmlFor="f-data">Data</Label>
-              <Input id="f-data" type="date" value={data} onChange={(e) => e.target.value && setData(e.target.value)} />
+              <Input id="f-data" type="date" value={data} disabled={emAndamento} onChange={(e) => e.target.value && setData(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="f-ini">Início</Label>
-              <Input id="f-ini" type="time" value={horaIni} onChange={(e) => e.target.value && setHoraIni(e.target.value)} />
+              <Input id="f-ini" type="time" value={horaIni} disabled={emAndamento} onChange={(e) => e.target.value && setHoraIni(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="f-fim">Fim</Label>
               <Input id="f-fim" type="time" value={horaFim} onChange={(e) => e.target.value && setHoraFim(e.target.value)} />
             </div>
           </div>
+          {emAndamento && (
+            <p className="text-xs text-muted-foreground">A reunião já está em andamento: dá para mudar o título e o horário de término.</p>
+          )}
 
           {pedeCloser && <EscolhaCloser inicio={inicio} fim={fim} valor={v.closerId ?? ''} onChange={escolherCloser} />}
 
