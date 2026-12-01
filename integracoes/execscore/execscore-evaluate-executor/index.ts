@@ -1,8 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 // Versão com o MODO INTERNO para o Legacy Meet. Tudo o que a tela do
-// ExecScore já fazia continua igual (mesmo prompt ativo, mesmo modelo, mesmos
-// pesos). O que mudou:
+// ExecScore já fazia continua igual (mesmo prompt ativo, mesmos pesos; o modelo
+// de IA mudou em 01/12/2026, ver MODELOS_PADRAO). O que mudou:
 //   1. Chamada máquina a máquina: header `x-execscore-internal-secret` igual ao
 //      secret EXECSCORE_INTERNAL_SECRET. Nesse modo não há usuário logado; o
 //      executor vem no corpo (`executor_id`) e é validado no banco.
@@ -35,6 +35,17 @@ const PILLAR_WEIGHTS: Record<string, number> = {
 };
 
 const MAX_TRANSCRIPT_CHARS = 500_000;
+
+// Modelos na ordem de preferência: se o primeiro falhar (fora do ar, retirado,
+// limite), tenta o seguinte. Em 01/12/2026 o OpenRouter retirou o
+// google/gemini-2.5-pro e todas as avaliações pararam; desde então o principal
+// é o Gemini 4 Argon, com o Gemini 3.1 Pro de reserva. EXEC_AI_MODELS (lista
+// separada por vírgula) troca a ordem sem precisar publicar a função de novo.
+const MODELOS_PADRAO = ["google/gemini-4-argon", "google/gemini-3.1-pro-preview"];
+function modelosIA(): string[] {
+  const env = (Deno.env.get("EXEC_AI_MODELS") ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+  return env.length ? env : MODELOS_PADRAO;
+}
 const VALID_SOURCES = new Set(["text", "file", "url", "api", "meet"]);
 const INTERNAL_HEADER = "x-execscore-internal-secret";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -218,14 +229,14 @@ serve(async (req) => {
 
     const userPrompt = `Executor: ${executor_name}\n\nTranscrição da reunião:\n\n${transcript}${pillarInstruction}`;
 
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const chamarIA = (model: string) => fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${EXEC_OPENROUTER_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-pro",
+        model,
         temperature: 0,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
@@ -261,19 +272,38 @@ serve(async (req) => {
       }),
     });
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return json({ error: "Limite de requisições excedido. Tente novamente em alguns minutos." }, 429);
-      }
+    // Tenta cada modelo até um devolver a avaliação estruturada.
+    let toolCall: { function: { arguments: string } } | null = null;
+    let modeloUsado = "";
+    const falhas: string[] = [];
+    let soLimite = true;
+    for (const model of modelosIA()) {
+      const response = await chamarIA(model);
       if (response.status === 402) return json({ error: "Créditos insuficientes." }, 402);
-      const t = await response.text();
-      console.error("[EvaluationAPI] AI gateway error:", response.status, t);
-      throw new Error("O serviço de IA está temporariamente indisponível.");
+      if (!response.ok) {
+        const t = await response.text();
+        console.error("[EvaluationAPI] AI gateway error:", model, response.status, t);
+        if (response.status !== 429) soLimite = false;
+        let motivo = t;
+        try { motivo = JSON.parse(t)?.error?.message ?? t; } catch { /* texto puro */ }
+        falhas.push(`${model} ${response.status}: ${String(motivo).slice(0, 160)}`);
+        continue;
+      }
+      const aiResult = await response.json();
+      const call = aiResult.choices?.[0]?.message?.tool_calls?.[0];
+      if (!call) {
+        soLimite = false;
+        falhas.push(`${model}: sem a avaliação estruturada`);
+        continue;
+      }
+      toolCall = call;
+      modeloUsado = model;
+      break;
     }
-
-    const aiResult = await response.json();
-    const toolCall = aiResult.choices?.[0]?.message?.tool_calls?.[0];
-    if (!toolCall) throw new Error("A IA não conseguiu gerar a avaliação estruturada.");
+    if (!toolCall) {
+      if (soLimite) return json({ error: "Limite de requisições excedido. Tente novamente em alguns minutos." }, 429);
+      throw new Error(`A IA não conseguiu avaliar (${falhas.join(" | ")})`);
+    }
 
     const evaluation = JSON.parse(toolCall.function.arguments);
     if (manualEmpresa) evaluation.empresa_nome = manualEmpresa;
@@ -317,7 +347,7 @@ serve(async (req) => {
       empresa_nome: evaluation.empresa_nome || null,
       data_reuniao: evaluation.data_reuniao || null,
       roleplay: "",
-      detalhes_json: { ...evaluation, score_total, pilares_selecionados: activePillars },
+      detalhes_json: { ...evaluation, score_total, pilares_selecionados: activePillars, modelo_ia: modeloUsado },
       prompt_version_id,
       transcript_content: safeContent,
       transcript_filename: safeFilename,
