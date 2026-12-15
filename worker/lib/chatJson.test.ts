@@ -81,3 +81,70 @@ describe('chatJson', () => {
     expect(flaky).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('chatJson — aviso de cada tentativa (medição no Nextrace)', () => {
+  it('avisa a tentativa que falhou e a que deu certo, com a resposta inteira', async () => {
+    const tentativas: Array<{ status: number; erro?: string; dados?: unknown }> = [];
+    const flaky = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('down', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }], usage: { input_tokens: 3 } }), {
+          status: 200,
+        }),
+      );
+    vi.useFakeTimers();
+    const p = chatJson({
+      url: 'https://x/v1',
+      headers: {},
+      model: 'm',
+      prompt: 'p',
+      schema,
+      timeoutMs: 1000,
+      fetchImpl: flaky,
+      aoTerminar: (t) => tentativas.push(t),
+    });
+    await vi.runAllTimersAsync();
+    await expect(p).resolves.toBe('{}');
+    vi.useRealTimers();
+    expect(tentativas).toHaveLength(2);
+    expect(tentativas[0]).toMatchObject({ status: 503, erro: 'HTTP 503: down' });
+    expect(tentativas[1]).toMatchObject({ status: 200, dados: { usage: { input_tokens: 3 } } });
+    expect(tentativas[1].erro).toBeUndefined();
+  });
+
+  it('erro no aviso não muda a chamada', async () => {
+    const content = await chatJson({
+      url: 'https://x/v1',
+      headers: {},
+      model: 'm',
+      prompt: 'p',
+      schema,
+      timeoutMs: 1000,
+      fetchImpl: vi.fn(async () => ok('{"a":"x"}')),
+      aoTerminar: () => {
+        throw new Error('medição quebrou');
+      },
+    });
+    expect(content).toBe('{"a":"x"}');
+  });
+
+  it('falha de rede vira status 0', async () => {
+    const tentativas: Array<{ status: number; erro?: string }> = [];
+    await expect(
+      chatJson({
+        url: 'https://x/v1',
+        headers: {},
+        model: 'm',
+        prompt: 'p',
+        schema,
+        timeoutMs: 1000,
+        fetchImpl: vi.fn(async () => {
+          throw new TypeError('fetch failed');
+        }),
+        aoTerminar: (t) => tentativas.push(t),
+      }),
+    ).rejects.toThrow('fetch failed');
+    expect(tentativas).toEqual([expect.objectContaining({ status: 0, erro: 'falha de rede' })]);
+  });
+});

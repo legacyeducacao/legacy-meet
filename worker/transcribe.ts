@@ -77,6 +77,9 @@ import {
 } from './lib/speakerEvents';
 import { genericSpeakerName } from './lib/utterances';
 import { assemblyAiLlmJson, DEFAULT_ASSEMBLYAI_LLM_MODEL, openRouterJson } from './lib/chatJson';
+import { MedicaoDaAcao } from './lib/nextrace/enviar';
+import { novaAcao, type Reuniao } from './lib/nextrace/medicao';
+import { DESFECHOS, defeitosDaTranscricao, defeitosDosFalantes } from './lib/nextrace/qualidade';
 
 // ----------------------------- Config -----------------------------
 const env = process.env;
@@ -335,7 +338,26 @@ async function bumpAttempts(id: string): Promise<number> {
 async function writeFailedManifest(
   id: string,
   reason: string,
-  extra: { providerTranscriptId?: string; lastModified?: Date } = {},
+  extra: {
+    providerTranscriptId?: string;
+    lastModified?: Date;
+    /** O motivo como vai ao Nextrace: uma frase fixa do código (o `reason` pode trazer a URL assinada do áudio). */
+    falha?: string;
+    /** Quando a gravação foi entregue ao provedor (job assíncrono). */
+    submittedAt?: string;
+    /**
+     * O provedor de transcrição chegou a ser chamado. Sem isso (falha no MinIO, no download, antes de qualquer
+     * chamada), nada vai ao Nextrace: não houve chamada de IA. Com `providerTranscriptId`, sempre houve.
+     */
+    chamouIA?: boolean;
+    /** A transcrição que o provedor entregou e o worker não conseguiu salvar (o custo foi pago). */
+    resultado?: TranscriptionResult;
+    /**
+     * O provedor recusou o pedido ou devolveu erro: a AssemblyAI não cobra esses casos. Não vale para prazo esgotado
+     * (o provedor pode ter terminado depois) nem para o caminho de reserva (o OpenRouter cobra cada trecho).
+     */
+    semCobranca?: boolean;
+  } = {},
 ): Promise<void> {
   const roomName = id.split('__')[0];
   const createdAt = (startTimeFromId(id) ?? extra.lastModified ?? new Date()).toISOString();
@@ -368,6 +390,50 @@ async function writeFailedManifest(
     await deleteObject(doneMarkerKey(extra.providerTranscriptId)).catch(() => {});
   }
   logJson('transcription_failed', { recordingId: id, provider: provider.name, reason });
+
+  // Nextrace: a transcrição que falhou de vez (erro do provedor, prazo, tentativas esgotadas). Só quando o provedor
+  // foi chamado: falha antes disso não é chamada de IA.
+  if (!extra.chamouIA && !extra.providerTranscriptId) return;
+  const falha = extra.falha ?? 'A transcrição falhou';
+  const medicao = new MedicaoDaAcao(
+    novaAcao('transcrever-reuniao', 'worker-transcricao', reuniaoDaMeta(roomName, meta)),
+  );
+  const agora = new Date();
+  const inicio = extra.submittedAt ? new Date(extra.submittedAt) : agora;
+  const r = extra.resultado;
+  medicao.transcricao({
+    modelo: r?.model ?? speechModelName(),
+    provedor: provider.name,
+    inicio: Number.isNaN(inicio.getTime()) ? agora : inicio,
+    fim: agora,
+    segundosDeAudio: r?.audioDurationSeconds,
+    custoEstimadoUsd: r?.estimatedCostUsd,
+    falas: r?.utterances.length ?? 0,
+    vozes: r ? new Set(r.utterances.map((u) => u.speaker)).size : 0,
+    trechosPulados: r?.skippedChunks.length ?? 0,
+    participantes: meta?.participants?.length ?? 0,
+    idNoProvedor: extra.providerTranscriptId,
+    erro: falha,
+    semCobranca: !!extra.semCobranca && provider.name === 'assemblyai',
+  });
+  void medicao.enviar({ valor: DESFECHOS.erro, motivo: falha });
+}
+
+/** O modelo de fala como vai ao Nextrace. */
+function speechModelName(): string {
+  return provider.name === 'gemini' ? OPENROUTER_MODEL : ASSEMBLYAI_SPEECH_MODEL;
+}
+
+/** A reunião para a medição: anfitrião (id e nome), empresa cliente e setor, do `meta/<sala>.json`. */
+function reuniaoDaMeta(roomName: string, meta: MeetingMeta | null): Reuniao {
+  return {
+    sala: roomName,
+    // O nome do BANCO, junto do id (o `host` é o nome digitado na sala, que pode ser de um co-anfitrião).
+    anfitriaoId: meta?.hostId ?? null,
+    anfitriao: meta?.hostName ?? null,
+    cliente: meta?.client ?? null,
+    setor: meta?.sector ?? null,
+  };
 }
 
 async function downloadToFile(key: string, dst: string) {
@@ -429,6 +495,10 @@ interface MeetingMeta {
   /** Empresa cliente (tenant) — elenco de fallback quando faltam nomes. */
   client?: string;
   participants?: string[];
+  /** Anfitrião cadastrado (id e nome do banco) e setor da reunião: só para a medição no Nextrace. */
+  hostId?: string;
+  hostName?: string;
+  sector?: string;
 }
 
 async function getMeta(roomName: string): Promise<MeetingMeta | null> {
@@ -561,6 +631,8 @@ interface RecordingContext {
   participants: string[];
   /** Anfitrião/condutor da reunião — evidência de papel para o mapeamento de falantes. */
   host: string;
+  /** A reunião como vai ao Nextrace (anfitrião, cliente, setor). */
+  reuniao: Reuniao;
 }
 
 async function loadContext(id: string, lastModified?: Date): Promise<RecordingContext> {
@@ -587,6 +659,7 @@ async function loadContext(id: string, lastModified?: Date): Promise<RecordingCo
     title: (meta?.title || '').trim(),
     participants,
     host: (meta?.host || '').trim(),
+    reuniao: reuniaoDaMeta(roomName, meta),
   };
 }
 
@@ -612,12 +685,40 @@ async function finalizeRecording(
 ): Promise<void> {
   const { id, key, roomName, createdAt, title, participants, host } = ctx;
 
+  // Nextrace: a transcrição que o provedor acabou de entregar (a transcrição
+  // reaproveitada de um txt antigo não chamou IA nenhuma e fica de fora).
+  const medicao =
+    result.model === 'reuso-txt'
+      ? null
+      : new MedicaoDaAcao(novaAcao('transcrever-reuniao', 'worker-transcricao', ctx.reuniao));
+  if (medicao) {
+    const fimDaTranscricao = new Date();
+    medicao.transcricao({
+      modelo: result.model,
+      provedor: provider.name,
+      inicio: new Date(startedAt),
+      fim: fimDaTranscricao,
+      segundosDeAudio: result.audioDurationSeconds,
+      custoEstimadoUsd: result.estimatedCostUsd,
+      falas: result.utterances.length,
+      vozes: new Set(result.utterances.map((u) => u.speaker)).size,
+      trechosPulados: result.skippedChunks.length,
+      participantes: participants.length,
+      idNoProvedor: result.providerTranscriptId,
+    });
+    medicao.conferencia(
+      'a transcrição',
+      fimDaTranscricao,
+      defeitosDaTranscricao(result.utterances.length, result.skippedChunks.length),
+    );
+  }
+
   // Providers de ASR devolvem rótulos genéricos (A, B, C): mapeia para os
   // participantes conhecidos com o LLM antes de normalizar.
   let utterances = result.utterances;
   let speakerMap: SpeakerMap | undefined;
   if (result.rawSpeakerLabels && utterances.length) {
-    const mapped = await resolveSpeakerMap(ctx, utterances);
+    const mapped = await resolveSpeakerMap(ctx, utterances, medicao);
     speakerMap = mapped.map;
     utterances = applySpeakerMap(utterances, mapped.map);
     log(`falantes (${mapped.source}): ${Object.entries(mapped.map).map(([l, n]) => `${l}→${n}`).join(', ')}`);
@@ -699,6 +800,15 @@ async function finalizeRecording(
   };
   await uploadText(manifestKey(id), JSON.stringify(manifest, null, 2), 'application/json');
 
+  // Nextrace: com o manifesto gravado, a transcrição está na tela da gravação.
+  void medicao?.enviar(
+    finalUtts.length
+      ? { valor: DESFECHOS.entregou, motivo: 'A transcrição ficou pronta' }
+      : transcriptionFailed
+        ? { valor: DESFECHOS.naoEntregou, motivo: 'A transcrição saiu vazia' }
+        : { valor: DESFECHOS.naoEntregou, motivo: 'A gravação não tinha fala' },
+  );
+
   // ExecScore: só transcrição completa. O notificador nunca lança (falha vira
   // log) e responde rápido: o app processa depois de devolver 202.
   if (!transcriptionFailed) await execscore.transcriptReady(id);
@@ -748,6 +858,7 @@ async function finalizeRecording(
 async function resolveSpeakerMap(
   ctx: RecordingContext,
   utterances: Utterance[],
+  medicao: MedicaoDaAcao | null = null,
 ): Promise<{ map: SpeakerMap; source: string }> {
   const { id, roomName, participants, host } = ctx;
   const startedAt = Date.now();
@@ -791,7 +902,24 @@ async function resolveSpeakerMap(
       minConfidence: SPEAKER_MAP_MIN_CONFIDENCE,
       host,
       llm: async ({ prompt, schema }) => {
-        const common = { model: SPEAKER_MAP_MODEL, prompt, schema, schemaName: 'speaker_map', timeoutMs: SPEAKER_MAP_TIMEOUT_MS };
+        // Nextrace: cada tentativa vira uma chamada no trace da transcrição (passo `nomes-dos-falantes`).
+        const pedido = {
+          modelo: SPEAKER_MAP_MODEL,
+          provedor: SPEAKER_MAP_VIA === 'assemblyai' ? ('assemblyai' as const) : ('openrouter' as const),
+          prompt,
+          parametros: { temperature: 0, max_tokens: 2048, response_format: 'json_schema' },
+        };
+        const aoTerminar = medicao
+          ? (t: Parameters<MedicaoDaAcao['chat']>[2]) => medicao.chat('nomes-dos-falantes', pedido, t)
+          : undefined;
+        const common = {
+          model: SPEAKER_MAP_MODEL,
+          prompt,
+          schema,
+          schemaName: 'speaker_map',
+          timeoutMs: SPEAKER_MAP_TIMEOUT_MS,
+          aoTerminar,
+        };
         if (SPEAKER_MAP_VIA === 'assemblyai') {
           if (!ASSEMBLYAI_API_KEY) throw new Error('ASSEMBLYAI_API_KEY ausente — mapeamento de falantes pulado');
           return assemblyAiLlmJson({ apiKey: ASSEMBLYAI_API_KEY, ...common });
@@ -800,6 +928,21 @@ async function resolveSpeakerMap(
         return openRouterJson({ apiKey: OPENROUTER_API_KEY, ...common });
       },
     });
+    // Nextrace: a conferência do que a IA respondeu (só quando ela respondeu).
+    if (medicao && r.resposta) {
+      medicao.conferencia(
+        'os nomes das vozes',
+        new Date(),
+        defeitosDosFalantes(
+          r.resposta.entradas,
+          labels,
+          participants,
+          r.map,
+          r.resposta.textoDaAmostra,
+          SPEAKER_MAP_MIN_CONFIDENCE,
+        ),
+      );
+    }
     // A medição vence o palpite; a eliminação fecha o último par livre que a
     // demoção de palpites contraditos possa ter aberto.
     map = fillByElimination(mergeSpeakerMaps(activityMap, r.map, genericSpeakerName), labels, participants);
@@ -929,7 +1072,13 @@ async function processRecording(rec: RecordingObject) {
     } else if (outcome.retryable) {
       throw new Error(outcome.reason);
     } else {
-      await writeFailedManifest(id, outcome.reason, { lastModified: rec.lastModified });
+      await writeFailedManifest(id, outcome.reason, {
+        lastModified: rec.lastModified,
+        falha: 'O provedor recusou a gravação',
+        semCobranca: true,
+        // Erro definitivo do `submit`: o provedor recebeu o pedido e recusou.
+        chamouIA: true,
+      });
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });
@@ -960,6 +1109,8 @@ async function processPendingJobs(): Promise<boolean> {
       logJson('transcription_timeout', { recordingId: id, transcriptId: job.jobId, waitedMs });
       await writeFailedManifest(id, `sem resposta do provider em ${JOB_MAX_WAIT_MINUTES} min`, {
         providerTranscriptId: job.jobId,
+        falha: 'O provedor não respondeu no prazo',
+        submittedAt: job.submittedAt,
       });
       continue;
     }
@@ -973,7 +1124,11 @@ async function processPendingJobs(): Promise<boolean> {
       // 4xx (chave revogada, transcrição inexistente) não muda sozinho: falha
       // definitiva. Rede/5xx: registra a consulta para o backoff valer.
       if (e instanceof AssemblyAIError && e.status >= 400 && e.status < 500 && e.status !== 429) {
-        await writeFailedManifest(id, `consulta do job: ${msg}`, { providerTranscriptId: job.jobId });
+        await writeFailedManifest(id, `consulta do job: ${msg}`, {
+          providerTranscriptId: job.jobId,
+          falha: 'O provedor recusou a consulta da transcrição',
+          submittedAt: job.submittedAt,
+        });
       } else {
         await writeJob({ ...job, lastCheckedAt: new Date().toISOString(), checks: job.checks + 1 });
       }
@@ -997,25 +1152,39 @@ async function processPendingJobs(): Promise<boolean> {
         await deleteObject(doneMarkerKey(job.jobId)).catch(() => {});
         const attempts = await bumpAttempts(id);
         if (attempts >= MAX_RECORDING_ATTEMPTS) {
-          await writeFailedManifest(id, outcome.reason, { providerTranscriptId: job.jobId });
+          await writeFailedManifest(id, outcome.reason, {
+            providerTranscriptId: job.jobId,
+            falha: 'O provedor não conseguiu transcrever, mesmo tentando de novo',
+            semCobranca: true,
+            submittedAt: job.submittedAt,
+          });
         }
       } else {
-        await writeFailedManifest(id, outcome.reason, { providerTranscriptId: job.jobId });
+        await writeFailedManifest(id, outcome.reason, {
+          providerTranscriptId: job.jobId,
+          falha: 'O provedor não conseguiu transcrever',
+          semCobranca: true,
+          submittedAt: job.submittedAt,
+        });
       }
       continue;
     }
 
     const startedAt = new Date(job.submittedAt).getTime();
+    const resultado = outcome.result;
     const tmp = await mkdtemp(path.join(tmpdir(), 'transcribe-'));
     try {
       const ctx = await loadContext(id);
-      await finalizeRecording(ctx, outcome.result, tmp, startedAt);
+      await finalizeRecording(ctx, resultado, tmp, startedAt);
     } catch (e) {
       log(`falha ao finalizar ${id}: ${e instanceof Error ? e.message : String(e)}`);
       const attempts = await bumpAttempts(id);
       if (attempts >= MAX_RECORDING_ATTEMPTS) {
         await writeFailedManifest(id, e instanceof Error ? e.message : String(e), {
           providerTranscriptId: job.jobId,
+          falha: 'A transcrição pronta não foi salva',
+          submittedAt: job.submittedAt,
+          resultado,
         });
       }
     } finally {
@@ -1056,6 +1225,7 @@ async function main() {
               log(`${id} falhou ${attempts}x — marcando como failed para parar o loop de retries`);
               await writeFailedManifest(id, e instanceof Error ? e.message : String(e), {
                 lastModified: rec.lastModified,
+                falha: 'A transcrição falhou depois de várias tentativas',
               });
             }
           } catch (e2) {

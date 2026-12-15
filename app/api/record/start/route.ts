@@ -142,6 +142,13 @@ export async function GET(req: NextRequest) {
         // Empresa cliente (tenant) do banco: elenco de fallback da transcrição
         // quando o nome digitado pelo convidado não chega ao servidor.
         client: (owner?.clientName ?? '').trim() || existing.client || '',
+        // Medição no Nextrace (o worker não lê o banco): o anfitrião CADASTRADO
+        // (id e nome do banco, sempre juntos; `host` acima é o nome digitado por
+        // quem iniciou a gravação, que pode ser um co-anfitrião) e o setor.
+        ...(owner?.hostId
+          ? { hostId: owner.hostId, hostName: dbHost || undefined }
+          : { hostId: existing.hostId, hostName: existing.hostName }),
+        sector: owner?.sector || existing.sector || undefined,
         createdAt: new Date().toISOString(),
         // Dedup canônico: nome digitado e nome do banco costumam ser a MESMA
         // pessoa com grafia diferente ("MARIZA" vs "Mariza").

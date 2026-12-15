@@ -173,6 +173,13 @@ export interface MeetingMeta {
   participants?: string[];
   /** Última escrita em `participants` — distingue a sessão atual de uma antiga na mesma sala. */
   participantsUpdatedAt?: string;
+  /**
+   * Anfitrião cadastrado (`meetings.host_id` e o nome dele no banco) e setor da reunião: o worker manda à medição do
+   * Nextrace. Diferente de `host`, que é o nome digitado por quem iniciou a gravação.
+   */
+  hostId?: string;
+  hostName?: string;
+  sector?: string;
 }
 
 /** Janela em que nomes já registrados na sala contam como "desta sessão". */

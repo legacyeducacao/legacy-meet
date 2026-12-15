@@ -80,13 +80,13 @@ documentado, só mais lento.
 | `ASSEMBLYAI_MAX_WAIT_MINUTES` | não | `180` | Prazo do job antes de `failed` |
 | `ASSEMBLYAI_POLL_MIN_SECONDS` / `ASSEMBLYAI_POLL_MAX_SECONDS` | não | `60` / `300` | Backoff do polling de fallback |
 | `ASSEMBLYAI_TIMEOUT_MS` | não | `60000` | Timeout por chamada à API |
-| `ASSEMBLYAI_RATE_USD_PER_HOUR` | não | tabela pública | Tarifa fixa para o custo estimado |
+| `ASSEMBLYAI_RATE_USD_PER_HOUR` | não | tabela pública (por modelo, em `lib/assemblyai.ts`) | Tarifa total fixa por hora para o custo estimado, se a conta tiver preço diferente da tabela |
 | `SIGNED_URL_TTL_SECONDS` | não | `43200` | Validade da URL assinada entregue à AssemblyAI |
 | `TRANSCRIPTION_DONE_PREFIX` | não | `asr-done/` | Prefixo do marker do webhook (mesmo valor no app) |
 | `KEYTERMS_FILE` | não | `config/keyterms.json` | Vocabulário (`keyterms_prompt`) |
 | `SPEAKER_MAP_MIN_CONFIDENCE` | não | `0.7` | Confiança mínima para trocar "Falante A" por um nome |
 | `SPEAKER_MAP_VIA` | não | `assemblyai` com `assemblyai`, senão `openrouter` | Onde roda o LLM do mapeamento de falantes |
-| `SPEAKER_MAP_MODEL` | não | `gemini-2.5-flash-lite` (gateway) / `OPENROUTER_MODEL` | Modelo do mapeamento de falantes |
+| `SPEAKER_MAP_MODEL` | não | `gemini-2.5-flash` (gateway) / `OPENROUTER_MODEL` | Modelo do mapeamento de falantes |
 | `POLL_INTERVAL_SECONDS` | não | `30` | Intervalo do polling no MinIO |
 | `CHUNK_SECONDS` | não | `300` | Tamanho-alvo do chunk de áudio (`gemini`) |
 | `EGRESS_MIN_AGE_SECONDS` | não | `120` | Idade mínima do MP4 sem marker `ready/` |
@@ -97,6 +97,7 @@ documentado, só mais lento.
 | `MAX_RECORDING_ATTEMPTS` | não | `3` | Tentativas antes de marcar como `failed` |
 | `SOURCE_PREFIX` | não | `com-transcricao/` | Pasta de origem no bucket |
 | `OUTPUT_PREFIX` | não | `transcricoes/` | Pasta de destino das transcrições |
+| `NEXTRACE_PUBLIC_KEY`, `NEXTRACE_SECRET_KEY`, `NEXTRACE_URL` | não | — | Medição de custo e qualidade da IA no Nextrace, projeto "Legacy Meet Transcription" (ver `lib/nextrace/README.md`). Sem as três, desligada |
 
 ## Estrutura
 
@@ -108,6 +109,7 @@ providers/assemblyai.ts submit por URL assinada, polling, custo
 lib/assemblyai.ts      cliente REST da AssemblyAI
 lib/speakerMap.ts      rótulo A/B/C → nome via LLM
 lib/chatJson.ts        chamada texto→JSON (LLM Gateway da AssemblyAI ou OpenRouter)
+lib/nextrace/          medição da IA no Nextrace (também usada pelo resumo do app)
 config/keyterms.json   vocabulário da Legacy (editável)
 scripts/transcribe-url.ts  teste manual: URL → utterances
 MIGRATION.md           como ativar/reverter a AssemblyAI

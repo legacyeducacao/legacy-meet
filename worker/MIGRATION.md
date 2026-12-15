@@ -2,7 +2,7 @@
 
 Desde o worker 2.0 a transcrição + diarização pode ser feita pela AssemblyAI. O mapeamento
 dos rótulos de voz (A, B, C) para os nomes dos participantes também roda na AssemblyAI, pelo
-LLM Gateway dela (mesma chave, modelo `gemini-2.5-flash-lite` por padrão). Com a flag em
+LLM Gateway dela (mesma chave, modelo `gemini-2.5-flash` por padrão). Com a flag em
 `assemblyai`, o OpenRouter não é mais usado. A troca é por feature flag e reversível.
 
 ## 1. Configurar a chave
@@ -86,7 +86,7 @@ novos como opcionais.
 |---|---|---|
 | `ASSEMBLYAI_USE_PARTICIPANT_COUNT` | `true` | `false` se reuniões com gente sem nome registrado estiverem juntando vozes |
 | `SPEAKER_MAP_MIN_CONFIDENCE` | `0.7` | Subir se aparecer nome errado; baixar se ficar muito "Falante A" |
-| `SPEAKER_MAP_MODEL` | `gemini-2.5-flash-lite` | Outro modelo do LLM Gateway da AssemblyAI (ex.: `claude-haiku`) |
+| `SPEAKER_MAP_MODEL` | `gemini-2.5-flash` | Outro modelo do LLM Gateway da AssemblyAI (ex.: `claude-haiku`) |
 | `SPEAKER_MAP_VIA` | `assemblyai` | `openrouter` para mapear pelo OpenRouter (exige `OPENROUTER_API_KEY`) |
 | `KEYTERMS_FILE` | `config/keyterms.json` | Apontar para um arquivo montado no container para editar sem rebuild |
 | `ASSEMBLYAI_SENTIMENT` / `ASSEMBLYAI_ENTITIES` | `false` | Add-ons pagos; o resumo continua no LLM |

@@ -234,6 +234,11 @@ export interface MapSpeakersOptions {
 export interface MapSpeakersResult {
   map: SpeakerMap;
   source: 'none' | 'direct' | 'llm' | 'fallback';
+  /**
+   * Para a conferência da medição no Nextrace (`nextrace/qualidade.ts`): o que a IA respondeu (`null` = resposta sem o
+   * mapa) e o trecho da conversa que ela leu. Só existe quando a IA respondeu.
+   */
+  resposta?: { entradas: MappingEntry[] | null; textoDaAmostra: string };
 }
 
 function parseJsonLoose(content: string): { mapping?: MappingEntry[] } | null {
@@ -272,11 +277,14 @@ export async function mapSpeakers(
       schema: buildSpeakerMapSchema(participants),
     });
     const parsed = parseJsonLoose(content);
-    if (!parsed || !Array.isArray(parsed.mapping)) return { map: genericMap(labels), source: 'fallback' };
     const sampleText = sample.map((u) => u.text).join(' ');
+    if (!parsed || !Array.isArray(parsed.mapping)) {
+      return { map: genericMap(labels), source: 'fallback', resposta: { entradas: null, textoDaAmostra: sampleText } };
+    }
     return {
       map: validateMapping(parsed.mapping, labels, participants, opts.minConfidence, sampleText),
       source: 'llm',
+      resposta: { entradas: parsed.mapping, textoDaAmostra: sampleText },
     };
   } catch {
     return { map: genericMap(labels), source: 'fallback' };

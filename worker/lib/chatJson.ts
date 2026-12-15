@@ -5,7 +5,8 @@
  *   provider assemblyai, para o pipeline ficar em um fornecedor só;
  * - OpenRouter — usado pelo provider gemini (rollback).
  */
-import { fetchWithTimeout } from './http';
+import { fetchWithTimeout, TimeoutError } from './http';
+import type { TentativaDeChat } from './nextrace/medicao';
 import { RetryableError, withBackoff } from './retry';
 
 export const ASSEMBLYAI_LLM_URL = 'https://llm-gateway.assemblyai.com/v1/chat/completions';
@@ -28,6 +29,11 @@ export interface ChatJsonRequest {
   /** Campos extras do corpo (ex.: post_processing_steps do gateway). */
   extraBody?: Record<string, unknown>;
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
+  /**
+   * Avisado no fim de CADA tentativa (deu certo ou não), para a medição no Nextrace (`nextrace/`). Cada tentativa é
+   * uma chamada paga. Um erro aqui nunca muda o resultado da chamada.
+   */
+  aoTerminar?: (t: TentativaDeChat) => void;
 }
 
 export function buildChatJsonBody(req: ChatJsonRequest): Record<string, unknown> {
@@ -48,23 +54,56 @@ export function buildChatJsonBody(req: ChatJsonRequest): Record<string, unknown>
 export async function chatJson(req: ChatJsonRequest): Promise<string> {
   return withBackoff(
     async () => {
-      const resp = await fetchWithTimeout(
-        req.url,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...req.headers },
-          body: JSON.stringify(buildChatJsonBody(req)),
-          ...(req.fetchImpl ? { fetchImpl: req.fetchImpl } : {}),
-        },
-        req.timeoutMs,
-      );
+      const inicio = new Date();
+      const avisar = (t: Omit<TentativaDeChat, 'inicio' | 'fim'>) => {
+        try {
+          req.aoTerminar?.({ inicio, fim: new Date(), ...t });
+        } catch {
+          // A medição nunca muda a chamada.
+        }
+      };
+      let resp: Response;
+      try {
+        resp = await fetchWithTimeout(
+          req.url,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...req.headers },
+            body: JSON.stringify(buildChatJsonBody(req)),
+            ...(req.fetchImpl ? { fetchImpl: req.fetchImpl } : {}),
+          },
+          req.timeoutMs,
+        );
+      } catch (e) {
+        avisar({ status: 0, erro: e instanceof TimeoutError ? 'tempo esgotado' : 'falha de rede' });
+        throw e;
+      }
       if (!resp.ok) {
-        const msg = `llm ${resp.status} (${new URL(req.url).host}): ${(await resp.text()).slice(0, 300)}`;
+        let corpo: string;
+        try {
+          corpo = (await resp.text()).slice(0, 300);
+        } catch (e) {
+          avisar({ status: resp.status, erro: `HTTP ${resp.status}` });
+          throw e;
+        }
+        avisar({ status: resp.status, erro: `HTTP ${resp.status}: ${corpo.slice(0, 200)}` });
+        const msg = `llm ${resp.status} (${new URL(req.url).host}): ${corpo}`;
         if (resp.status === 429 || resp.status >= 500) throw new RetryableError(msg);
         throw new Error(msg);
       }
-      const data: any = await resp.json();
-      const content = data.choices?.[0]?.message?.content;
+      let data: any;
+      try {
+        data = await resp.json();
+      } catch (e) {
+        avisar({ status: resp.status, erro: 'resposta que não é JSON' });
+        throw e;
+      }
+      const content = data?.choices?.[0]?.message?.content;
+      avisar({
+        status: resp.status,
+        dados: data,
+        ...(typeof content !== 'string' ? { erro: 'resposta sem conteúdo' } : {}),
+      });
       if (typeof content !== 'string') throw new Error('llm sem content na resposta');
       return content;
     },
@@ -81,6 +120,7 @@ export interface LlmJsonOptions {
   timeoutMs: number;
   maxTokens?: number;
   fetchImpl?: ChatJsonRequest['fetchImpl'];
+  aoTerminar?: ChatJsonRequest['aoTerminar'];
 }
 
 /** LLM Gateway da AssemblyAI: header `authorization: <api key>` (sem Bearer). */

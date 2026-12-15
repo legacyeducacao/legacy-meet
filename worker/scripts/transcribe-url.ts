@@ -100,7 +100,7 @@ async function main() {
   const audioSeconds = Number(t.audio_duration ?? 0);
   console.error(
     `concluída em ${Math.round((Date.now() - startedAt) / 1000)}s — áudio ${fmt(audioSeconds)}, ` +
-      `${utts.length} utterances, modelo=${t.speech_model_used}, custo≈US$ ${estimateCostUsd(audioSeconds, { keyterms: keyterms.length > 0 })}`,
+      `${utts.length} utterances, modelo=${t.speech_model_used}, custo≈US$ ${estimateCostUsd(audioSeconds, { model: t.speech_model_used, keyterms: keyterms.length > 0 })}`,
   );
 
   if (participants.length) {

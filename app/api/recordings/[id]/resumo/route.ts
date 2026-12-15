@@ -31,7 +31,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const room = await resolve(id);
   if (!room) return new NextResponse('Não encontrado', { status: 404 });
   try {
-    const r = await generateSummary(room);
+    const r = await generateSummary(room, 'resumo-pelo-botao');
     if (r.status === 'ignorado') return new NextResponse(`Resumo não gerado: ${r.motivo}`, { status: 400 });
     return NextResponse.json({ resumo: r.summary });
   } catch (e) {

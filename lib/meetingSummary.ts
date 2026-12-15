@@ -15,6 +15,9 @@ import {
   RESUMO_SCHEMA,
   type MeetingSummary,
 } from '@/lib/meetingSummaryCore';
+import { MedicaoDaAcao } from '@/worker/lib/nextrace/enviar';
+import { novaAcao } from '@/worker/lib/nextrace/medicao';
+import { DESFECHOS, defeitosDoResumo } from '@/worker/lib/nextrace/qualidade';
 
 const MODEL = process.env.MEETING_SUMMARY_MODEL ?? 'gemini-2.5-flash';
 export const summaryKey = (roomName: string) => `resumos/${roomName}.json`;
@@ -33,6 +36,8 @@ type MeetingInfo = {
   title: string | null;
   clientName: string | null;
   executorName: string | null;
+  /** Id do anfitrião (`meetings.host_id`): a pessoa na medição do Nextrace. */
+  hostId: string | null;
   startedAt: string | null;
   onboarding: boolean;
   sector: string | null;
@@ -47,7 +52,7 @@ export async function getMeetingInfo(by: { roomName: string } | { meetingId: str
   let q = admin
     .from('meetings')
     .select(
-      'id, tenant_id, title, started_at, scheduled_start_at, users:host_id(name), client_tenants:tenant_id(name), meet_meeting_sector(sector, onboarding)',
+      'id, tenant_id, title, host_id, started_at, scheduled_start_at, users:host_id(name), client_tenants:tenant_id(name), meet_meeting_sector(sector, onboarding)',
     );
   q = 'roomName' in by ? q.eq('room_name', by.roomName) : q.eq('id', by.meetingId);
   const { data: m } = await q.maybeSingle();
@@ -59,6 +64,7 @@ export async function getMeetingInfo(by: { roomName: string } | { meetingId: str
     title: m.title?.trim() || null,
     clientName: pick(m.client_tenants as { name?: string | null } | null)?.name?.trim() || null,
     executorName: pick(m.users as { name?: string | null } | null)?.name?.trim() || null,
+    hostId: (m.host_id as string | null) ?? null,
     startedAt: m.started_at ?? m.scheduled_start_at ?? null,
     onboarding: sec?.onboarding === true,
     sector: sec?.sector ?? null,
@@ -133,16 +139,26 @@ export type SummaryResult =
 
 const running = new Map<string, Promise<SummaryResult>>();
 
+/**
+ * De onde veio o pedido do resumo: vira a tag `origem:` no Nextrace.
+ * - `resumo-automatico`: o worker avisou que a transcrição ficou pronta;
+ * - `resumo-pelo-botao`: alguém clicou em "Gerar resumo" na gravação.
+ */
+export type OrigemDoResumo = 'resumo-automatico' | 'resumo-pelo-botao';
+
 /** Gera (ou refaz) o resumo da reunião. Duas chamadas juntas para a mesma sala viram uma. */
-export function generateSummary(roomName: string): Promise<SummaryResult> {
+export function generateSummary(
+  roomName: string,
+  origem: OrigemDoResumo = 'resumo-automatico',
+): Promise<SummaryResult> {
   const cur = running.get(roomName);
   if (cur) return cur;
-  const p = doGenerate(roomName).finally(() => running.delete(roomName));
+  const p = doGenerate(roomName, origem).finally(() => running.delete(roomName));
   running.set(roomName, p);
   return p;
 }
 
-async function doGenerate(roomName: string): Promise<SummaryResult> {
+async function doGenerate(roomName: string, origem: OrigemDoResumo): Promise<SummaryResult> {
   if (!summaryEnabled()) return { status: 'ignorado', motivo: 'resumo desligado (sem chave da IA)' };
   const info = await getMeetingInfo({ roomName });
   if (!info) return { status: 'ignorado', motivo: 'reunião não encontrada' };
@@ -169,14 +185,42 @@ async function doGenerate(roomName: string): Promise<SummaryResult> {
     previous,
     methodology,
   });
-  const raw = await llmJson<unknown>({
+  // Nextrace: um trace por resumo, com cada tentativa de chamada, a conferência e o desfecho.
+  const medicao = new MedicaoDaAcao(
+    novaAcao('resumo-da-reuniao', origem, {
+      sala: roomName,
+      anfitriaoId: info.hostId,
+      anfitriao: info.executorName,
+      cliente: info.clientName,
+      setor: info.sector,
+    }),
+  );
+  const pedido = {
+    modelo: MODEL,
+    provedor: 'assemblyai' as const,
     prompt,
-    schema: RESUMO_SCHEMA,
-    schemaName: 'resumo_reuniao',
-    model: MODEL,
-  });
+    parametros: { temperature: 0.2, max_tokens: 8000, response_format: 'json_schema' },
+  };
+  let raw: unknown;
+  try {
+    raw = await llmJson<unknown>({
+      prompt,
+      schema: RESUMO_SCHEMA,
+      schemaName: 'resumo_reuniao',
+      model: MODEL,
+      aoTerminar: (t) => medicao.chat('resumo', pedido, t),
+    });
+  } catch (e) {
+    void medicao.enviar({ valor: DESFECHOS.erro, motivo: 'A IA não devolveu o resumo' });
+    throw e;
+  }
   const resumo = normalizeResumo(raw);
-  if (isEmptyResumo(resumo)) throw new Error('a IA devolveu um resumo vazio');
+  const vazio = isEmptyResumo(resumo);
+  medicao.conferencia('o resumo', new Date(), defeitosDoResumo(raw, resumo, vazio));
+  if (vazio) {
+    void medicao.enviar({ valor: DESFECHOS.naoEntregou, motivo: 'A IA devolveu um resumo vazio' });
+    throw new Error('a IA devolveu um resumo vazio');
+  }
 
   const summary: MeetingSummary = {
     version: 1,
@@ -192,7 +236,13 @@ async function doGenerate(roomName: string): Promise<SummaryResult> {
     model: MODEL,
     ...resumo,
   };
-  await writeJson(summaryKey(roomName), summary);
+  try {
+    await writeJson(summaryKey(roomName), summary);
+  } catch (e) {
+    void medicao.enviar({ valor: DESFECHOS.erro, motivo: 'O resumo pronto não foi salvo' });
+    throw e;
+  }
+  void medicao.enviar({ valor: DESFECHOS.entregou, motivo: 'O resumo ficou pronto' });
   console.log(`resumo: ${roomName} gerado (${ids.length} parte(s), ${text.length} caracteres)`);
   return { status: 'gerado', summary };
 }

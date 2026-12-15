@@ -147,6 +147,7 @@ export function createAssemblyAIProvider(cfg: AssemblyAIProviderConfig): Transcr
         providerTranscriptId: t.id,
         audioDurationSeconds: audioSeconds,
         estimatedCostUsd: estimateCostUsd(audioSeconds, {
+          model,
           keyterms: cfg.keyterms.length > 0,
           sentiment: cfg.addons.sentiment,
           entities: cfg.addons.entities,
