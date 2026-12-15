@@ -1,5 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { canSeeExecutoria, canSeeComercial, canSeeNps } from './auth';
+import { canSeeExecutoria, canSeeComercial, canSeeNps, equipePeloDominio } from './auth';
+
+describe('equipe pelo domínio', () => {
+  it('e-mail corporativo é equipe, sem perfil do Meet', () => {
+    expect(equipePeloDominio('ana@legacyeducacaocorp.com.br', { provider: 'email' })).toBe(true);
+    expect(equipePeloDominio('ana@leagacyeducacao.com.br')).toBe(true);
+  });
+  it('agente de IA não vira equipe pelo domínio', () => {
+    expect(equipePeloDominio('luma@legacyeducacaocorp.com.br', { agente: true })).toBe(false);
+  });
+  it('domínio parecido não passa', () => {
+    expect(equipePeloDominio('x@legacyeducacaocorp.com.br.evil.com', {})).toBe(false);
+  });
+});
 
 const mk = (over: Partial<import('./auth').CurrentUser> = {}) => ({
   id: 'u', email: 'e', name: 'n', isStaff: true, isAdmin: false, sector: 'ambos' as const, role: 'EXECUTOR', ...over,

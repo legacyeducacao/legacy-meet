@@ -72,13 +72,16 @@ export async function entrarPeloHub(meet: SupabaseClient, email: string, passwor
     return caminhoAntigo();
   }
 
-  const { error } = await meet.auth.setSession({
+  const { data, error } = await meet.auth.setSession({
     access_token: corpo.access_token!,
     refresh_token: corpo.refresh_token!,
   });
   if (error) throw new Error('E-mail ou senha inválidos.');
   // Colaborador: a senha local acompanha a do Hub (o caminho antigo não aceita senha velha).
-  if (senhaPeloHub(email)) await meet.auth.updateUser({ password }).catch(() => undefined);
+  // Agente de IA não: a conta dele aqui fica sem senha e só entra pelo Hub.
+  const ehAgente = data.session?.user?.app_metadata?.agente === true;
+  if (senhaPeloHub(email) && !ehAgente)
+    await meet.auth.updateUser({ password }).catch(() => undefined);
 }
 
 /** Sai também do Hub (só neste navegador). */

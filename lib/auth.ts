@@ -43,6 +43,25 @@ export function podeGerenciarKickoff(u: Pick<CurrentUser, 'isStaff' | 'isAdmin' 
   return u.isAdmin || (u.capacidades ?? []).includes(PERMISSAO_KICKOFF);
 }
 
+/**
+ * E-mail do domínio Legacy faz a pessoa ser equipe do Meet, mesmo sem
+ * meet_user_profile. Compara o DOMÍNIO exato (ancorado ^...$), não substring:
+ * senão "x@legacyeducacaocorp.com.br.evil.com" passaria. Cobre
+ * legacyeducacaocorp / legacyeducacao e o typo "leagacy".
+ *
+ * Agente de IA não: o poder dele vem só do perfil que o RH libera (o
+ * meet_user_profile, criado pelo cadastro de agentes do RH). app_metadata.agente
+ * é gravado só pelo servidor; user_metadata não serve (o próprio usuário muda).
+ */
+export function equipePeloDominio(
+  email: string,
+  appMetadata?: Record<string, unknown> | null,
+): boolean {
+  if (String(appMetadata?.agente) === 'true') return false;
+  const domain = email.split('@').pop()?.toLowerCase() ?? '';
+  return /^lea?gacyeducacao(corp)?\.com\.br$/.test(domain);
+}
+
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   try {
     const supabase = await createServerSupabase();
@@ -69,12 +88,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
     const email = row?.email ?? user.email ?? '';
     // Todo usuário do domínio Legacy tem acesso ao Meet (entrar + criar reuniões),
-    // mesmo sem meet_user_profile. Cobre legacyeducacaocorp / legacyeducacao e o
-    // typo "leagacy". Sector e is_admin continuam vindo do profile quando existir.
-    // Compara o DOMÍNIO exato (ancorado ^...$) — não substring, senão
-    // "x@legacyeducacaocorp.com.br.evil.com" passaria como staff.
-    const domain = email.split('@').pop()?.toLowerCase() ?? '';
-    const isLegacyStaff = /^lea?gacyeducacao(corp)?\.com\.br$/.test(domain);
+    // mesmo sem meet_user_profile; agente de IA só pelo perfil (ver equipePeloDominio).
+    // Sector e is_admin continuam vindo do profile quando existir.
+    const isLegacyStaff = equipePeloDominio(email, user.app_metadata);
     return {
       id: user.id,
       email,
