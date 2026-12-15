@@ -103,17 +103,35 @@ export function buildTranscriptParams(input: BuildParamsInput): TranscriptParams
   return params;
 }
 
-// Tabela pública (2026-09), por hora de áudio: Universal-3.5 Pro US$ 0,21;
-// diarização +0,02; keyterms +0,05; sentimento +0,02; entidades +0,08.
-export const PRICE_USD_PER_HOUR = {
-  base: 0.21,
-  diarization: 0.02,
-  keyterms: 0.05,
-  sentiment: 0.02,
-  entities: 0.08,
-} as const;
+export interface SpeechModelPrice {
+  base: number;
+  diarization: number;
+  keyterms: number;
+  sentiment: number;
+  entities: number;
+}
+
+// Tabela pública (https://www.assemblyai.com/pricing, atualizada em 2026-12-11), em US$ por hora de áudio, transcrição
+// assíncrona. Os adicionais se somam ao preço do modelo. A cobrança é proporcional ao segundo de áudio; transcrição
+// que falha não é cobrada.
+// - Universal-3.5 Pro: só tem a diarização "experimental" (+0,065). O preço dos keyterms neste modelo não aparece na
+//   página; fica o dos outros modelos (+0,05) até conferir com o painel da AssemblyAI (Cost and Usage).
+// - AssemblyAI-STT-3.7: o substituto do 3.5 Pro (a AssemblyAI passa os pedidos para ele quando aposentar o 3.5 Pro);
+//   diarização "standard" (+0,02).
+export const PRICE_USD_PER_HOUR: Record<string, SpeechModelPrice> = {
+  'universal-3-5-pro': { base: 0.21, diarization: 0.065, keyterms: 0.05, sentiment: 0.02, entities: 0.08 },
+  'assemblyai-stt-3-7': { base: 0.21, diarization: 0.02, keyterms: 0.05, sentiment: 0.02, entities: 0.08 },
+};
+
+/** O preço do modelo que a AssemblyAI diz ter usado; modelo fora da tabela usa o do modelo padrão. */
+export function speechModelPrice(model: string | null | undefined): SpeechModelPrice {
+  const key = (model ?? '').trim().toLowerCase();
+  return PRICE_USD_PER_HOUR[key] ?? PRICE_USD_PER_HOUR[DEFAULT_SPEECH_MODEL];
+}
 
 export interface CostOptions {
+  /** O modelo que transcreveu (`speech_model_used` da resposta). */
+  model?: string | null;
   keyterms: boolean;
   sentiment?: boolean;
   entities?: boolean;
@@ -121,17 +139,21 @@ export interface CostOptions {
   ratePerHourUsd?: number;
 }
 
-// Custo estimado da transcrição para acompanhamento (não é a fatura).
+// Custo estimado da transcrição: a tabela do provedor aplicada à duração do áudio. A fatura de verdade está no painel
+// da AssemblyAI; ASSEMBLYAI_RATE_USD_PER_HOUR acerta a tarifa se a conta tiver preço diferente da tabela.
 export function estimateCostUsd(audioSeconds: number, opts: CostOptions): number {
   const hours = Math.max(0, audioSeconds) / 3600;
+  const price = speechModelPrice(opts.model);
   const rate =
     opts.ratePerHourUsd ??
-    PRICE_USD_PER_HOUR.base +
-      PRICE_USD_PER_HOUR.diarization +
-      (opts.keyterms ? PRICE_USD_PER_HOUR.keyterms : 0) +
-      (opts.sentiment ? PRICE_USD_PER_HOUR.sentiment : 0) +
-      (opts.entities ? PRICE_USD_PER_HOUR.entities : 0);
-  return Math.round(hours * rate * 10000) / 10000;
+    price.base +
+      // O worker sempre pede a separação das vozes (speaker_labels).
+      price.diarization +
+      (opts.keyterms ? price.keyterms : 0) +
+      (opts.sentiment ? price.sentiment : 0) +
+      (opts.entities ? price.entities : 0);
+  // 6 casas: uma reunião curta não pode virar zero, e o Nextrace soma milhares delas.
+  return Math.round(hours * rate * 1e6) / 1e6;
 }
 
 export interface AssemblyAIClientOptions {
