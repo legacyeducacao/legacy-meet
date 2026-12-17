@@ -370,6 +370,21 @@ export async function canAccessRecording(id: string, user: QuemVe | null): Promi
   return podeVerGravacao(user, o);
 }
 
+/**
+ * O meta da sala completado com o que o banco sabe da reunião. O banco manda no título, no anfitrião e no setor (como
+ * em `record/start`); o que o banco não tem fica como estava no meta.
+ */
+export function metaComDonoDoBanco(meta: MeetingMeta, owner: RoomOwner): MeetingMeta {
+  return {
+    ...meta,
+    ...(owner.title ? { title: owner.title } : {}),
+    host: meta.host || owner.hostName || '',
+    ...(owner.hostId ? { hostId: owner.hostId, hostName: owner.hostName || undefined } : {}),
+    client: meta.client || owner.clientName || undefined,
+    sector: owner.sector || meta.sector || undefined,
+  };
+}
+
 const SOURCE_PREFIX = 'com-transcricao/';
 const JOBS_PREFIX = process.env.JOBS_PREFIX ?? 'asr-jobs/';
 const DONE_PREFIX = process.env.TRANSCRIPTION_DONE_PREFIX ?? 'asr-done/';
@@ -384,17 +399,15 @@ export async function requeueTranscription(id: string): Promise<void> {
   const manifest = await getManifest(id);
   if (!manifest) throw new Error('Gravação não encontrada');
 
-  // Atualiza título/host no meta a partir do banco — assim, ao reprocessar, o
-  // worker nomeia a pasta do Drive com o título cadastrado (não com o nome da sala).
+  // Atualiza o meta a partir do banco antes de reprocessar:
+  // - título/host: o worker nomeia a pasta do Drive com o título cadastrado (não com o nome da sala);
+  // - anfitrião (id e nome), cliente e setor: vão à medição do Nextrace. Gravação feita antes de o meta guardar esses
+  //   campos (até 15/12/2026) chegava sem eles e aparecia como "Desconhecido" no consumo por usuário.
   const roomName = id.split('__')[0];
   const owner = (await getRoomOwners([roomName])).get(roomName);
-  if (owner?.title) {
+  if (owner) {
     const meta = (await readJson<MeetingMeta>(metaKey(roomName))) ?? {};
-    await writeJson(metaKey(roomName), {
-      ...meta,
-      title: owner.title,
-      host: meta.host || owner.hostName || '',
-    });
+    await writeJson(metaKey(roomName), metaComDonoDoBanco(meta, owner));
   }
 
   const sourceKey = `${SOURCE_PREFIX}${id}.mp4`;
