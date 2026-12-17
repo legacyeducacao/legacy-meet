@@ -396,7 +396,7 @@ async function writeFailedManifest(
   if (!extra.chamouIA && !extra.providerTranscriptId) return;
   const falha = extra.falha ?? 'A transcrição falhou';
   const medicao = new MedicaoDaAcao(
-    novaAcao('transcrever-reuniao', 'worker-transcricao', reuniaoDaMeta(roomName, meta)),
+    novaAcao('transcrever-reuniao', 'worker-transcricao', reuniaoDaMeta(roomName, meta, id)),
   );
   const agora = new Date();
   const inicio = extra.submittedAt ? new Date(extra.submittedAt) : agora;
@@ -425,9 +425,10 @@ function speechModelName(): string {
 }
 
 /** A reunião para a medição: anfitrião (id e nome), empresa cliente e setor, do `meta/<sala>.json`. */
-function reuniaoDaMeta(roomName: string, meta: MeetingMeta | null): Reuniao {
+function reuniaoDaMeta(roomName: string, meta: MeetingMeta | null, gravacao: string): Reuniao {
   return {
     sala: roomName,
+    gravacao,
     // O nome do BANCO, junto do id (o `host` é o nome digitado na sala, que pode ser de um co-anfitrião).
     anfitriaoId: meta?.hostId ?? null,
     anfitriao: meta?.hostName ?? null,
@@ -659,7 +660,7 @@ async function loadContext(id: string, lastModified?: Date): Promise<RecordingCo
     title: (meta?.title || '').trim(),
     participants,
     host: (meta?.host || '').trim(),
-    reuniao: reuniaoDaMeta(roomName, meta),
+    reuniao: reuniaoDaMeta(roomName, meta, id),
   };
 }
 

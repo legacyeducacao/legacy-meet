@@ -50,6 +50,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type Reuniao = {
   /** Nome da sala (`meet_<...>`). Vai nos metadados, para achar a gravação. */
   sala?: string | null;
+  /** Id da gravação (`<sala>__<data>`). Vai nos metadados, para achar a gravação exata quando a sala tem várias. */
+  gravacao?: string | null;
   /** Id do anfitrião (`meetings.host_id`, o mesmo id do Legacy Plan). */
   anfitriaoId?: string | null;
   /** Nome do anfitrião. */
@@ -237,9 +239,11 @@ export function montarTrace(acao: Acao) {
   const pessoaId = idOuNull(acao.reuniao.anfitriaoId);
   const pessoa = nomeLimpo(acao.reuniao.anfitriao);
   const sala = textoCurto(acao.reuniao.sala, 120);
+  const gravacao = textoCurto(acao.reuniao.gravacao, 160);
   const metadata: Record<string, unknown> = {
     ...(pessoaId && pessoa ? { nextrace: { pessoa } } : {}),
     ...(sala ? { sala } : {}),
+    ...(gravacao ? { gravacao } : {}),
   };
   return {
     id: acao.acaoId,

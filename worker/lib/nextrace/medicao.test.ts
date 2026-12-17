@@ -100,6 +100,22 @@ describe('montarTrace', () => {
     expect(t.metadata).toEqual({ sala: 'meet_abc' });
   });
 
+  it('o id da gravação vai nos metadados, junto da sala', () => {
+    const t = montarTrace(
+      novaAcao(
+        'transcrever-reuniao',
+        'worker-transcricao',
+        { ...reuniao, gravacao: 'meet_abc__2026-12-16T20-08-00' },
+        'a',
+      ),
+    );
+    expect(t.metadata).toEqual({
+      nextrace: { pessoa: 'Executor de Exemplo' },
+      sala: 'meet_abc',
+      gravacao: 'meet_abc__2026-12-16T20-08-00',
+    });
+  });
+
   it('nunca põe nome de pessoa em tag', () => {
     const t = montarTrace(novaAcao('transcrever-reuniao', 'worker-transcricao', reuniao, 'a'));
     expect(t.tags.join(' ')).not.toContain('Executor de Exemplo');
