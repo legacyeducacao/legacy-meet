@@ -39,10 +39,12 @@ import { AppShell } from '@/components/AppShell';
 import { PageHeader } from '@/components/patterns/PageHeader';
 import { EmptyState } from '@/components/patterns/EmptyState';
 import { cn } from '@/lib/utils';
+import { ROTULO_TIME, TIMES_EXECUTORIA, ehTimeExecutoria } from '@/lib/nps/timeExecutoria';
 import {
   applyNpsFilters,
   categoryOf,
   emptyNpsFilters,
+  hostsDoTime,
   isCategorySelected,
   presetRange,
   toggleCategory,
@@ -200,11 +202,8 @@ export function NpsClient({ isAdmin }: { isAdmin: boolean }) {
     [responses],
   );
 
-  const hosts = useMemo(
-    () =>
-      ([...new Set(responses.map((r) => r.hostName).filter(Boolean))] as string[]).sort(),
-    [responses],
-  );
+  // Com um time escolhido, a lista de usuários mostra só quem é daquele time.
+  const hosts = useMemo(() => hostsDoTime(responses, filters.team), [responses, filters.team]);
 
   // --- Filtered set ---
   const filtered = useMemo(() => applyNpsFilters(responses, filters), [responses, filters]);
@@ -294,6 +293,25 @@ export function NpsClient({ isAdmin }: { isAdmin: boolean }) {
             clearable
             className="h-10 w-52"
           />
+
+          {/* Time da Executoria (Gestão, Financeira, CS) — admin only */}
+          {isAdmin && (
+            <SearchableSelect
+              value={filters.team}
+              onValueChange={(v) => {
+                const team = ehTimeExecutoria(v) ? v : '';
+                // A pessoa escolhida que não é do novo time sai do filtro.
+                const host = filters.host && hostsDoTime(responses, team).includes(filters.host) ? filters.host : '';
+                patch({ team, host });
+              }}
+              options={TIMES_EXECUTORIA.map((t) => ({ value: t, label: ROTULO_TIME[t] }))}
+              placeholder="Todos os times"
+              searchPlaceholder="Buscar time…"
+              emptyText="Nenhum time."
+              clearable
+              className="h-10 w-52"
+            />
+          )}
 
           {/* Host filter — admin only, and only if ≥2 hosts */}
           {isAdmin && hosts.length >= 2 && (

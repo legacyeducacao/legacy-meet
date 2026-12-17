@@ -5,6 +5,7 @@ import { alternarCapacidade, lerCapacidades, PERMISSAO_KICKOFF } from '@/lib/kic
 import { funcaoParaSetor } from '@/lib/comercial/funcao';
 import { removerUsuario } from '@/lib/usuarios/remover';
 import { PERMISSAO_VER_TODAS_GRAVACOES } from '@/lib/acessoGravacoes';
+import { lerEscolhaTime, timeAutomatico } from '@/lib/nps/timeExecutoria';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ export async function GET() {
   // kickoff; pedir pelo nome antes disso derrubaria a lista inteira.
   const { data } = await admin
     .from('users')
-    .select('id, name, email, role, meet_user_profile(*)')
+    .select('id, name, email, role, executor_financeiro, meet_user_profile(*)')
     .ilike('email', '%@legacyeducacaocorp.com.br')
     .order('name');
   const users = ((data ?? []) as any[]).map((u) => {
@@ -37,6 +38,10 @@ export async function GET() {
       kickoffImpulsao: lerCapacidades(p).includes(PERMISSAO_KICKOFF),
       verTodasGravacoes: lerCapacidades(p).includes(PERMISSAO_VER_TODAS_GRAVACOES),
       funcaoComercial: funcaoParaSetor(p?.funcao_comercial, p?.sector),
+      // Time da Executoria (NPS por time): a escolha salva no Meet (null =
+      // automático) e o time que o automático daria, pelo que o Plan diz.
+      timeExecutoria: lerEscolhaTime(p?.time_executoria),
+      timeAutomatico: timeAutomatico({ role: u.role, executorFinanceiro: u.executor_financeiro }),
     };
   });
   return NextResponse.json({ users });
@@ -95,6 +100,8 @@ export async function PATCH(req: NextRequest) {
     funcaoComercial?: string | null;
     /** Permissão "Ver todas as gravações" (sem ser admin). */
     verTodasGravacoes?: boolean;
+    /** Time da Executoria: gestao, financeira, cs, nenhum ou null (automático). */
+    timeExecutoria?: string | null;
   };
   const { userId, isAdmin, sector, agendaNova, kickoffImpulsao, verTodasGravacoes } = corpo;
   if (!userId) return new NextResponse('userId obrigatório', { status: 400 });
@@ -124,6 +131,8 @@ export async function PATCH(req: NextRequest) {
       ...('funcaoComercial' in corpo || asSector(sector) === 'executoria'
         ? { funcao_comercial: funcaoParaSetor(corpo.funcaoComercial, asSector(sector)) }
         : {}),
+      // Time da Executoria (NPS por time): só muda quando vier no corpo.
+      ...('timeExecutoria' in corpo ? { time_executoria: lerEscolhaTime(corpo.timeExecutoria) } : {}),
       updated_at: new Date().toISOString(),
     });
   if (error) return new NextResponse('Falha ao salvar: ' + error.message, { status: 500 });

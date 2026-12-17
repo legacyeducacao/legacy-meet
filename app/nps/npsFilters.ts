@@ -3,6 +3,8 @@
  * Mantida fora do componente para ser testável sem React.
  */
 
+import type { TimeExecutoria } from '@/lib/nps/timeExecutoria';
+
 export interface NpsResponse {
   id: string;
   meetingId: string | null;
@@ -14,12 +16,16 @@ export interface NpsResponse {
   respondentName: string | null;
   hostName: string | null;
   hostId: string | null;
+  /** Time de quem conduziu (Gestão, Financeira, CS); null = fora dos times. */
+  hostTeam?: TimeExecutoria | null;
 }
 
 export type NpsCategory = 'promotor' | 'neutro' | 'detrator';
 
 export interface NpsFilters {
   company: string;
+  /** Time da Executoria ('' = todos os times). */
+  team: TimeExecutoria | '';
   host: string;
   dateFrom: string;
   dateTo: string;
@@ -34,6 +40,7 @@ export type DatePreset = '7d' | '30d' | 'month' | 'quarter';
 export function emptyNpsFilters(): NpsFilters {
   return {
     company: '',
+    team: '',
     host: '',
     dateFrom: '',
     dateTo: '',
@@ -82,6 +89,7 @@ export function applyNpsFilters(responses: NpsResponse[], f: NpsFilters): NpsRes
   const search = normalize(f.search.trim());
   return responses.filter((r) => {
     if (f.company && r.clientName !== f.company) return false;
+    if (f.team && r.hostTeam !== f.team) return false;
     if (f.host && r.hostName !== f.host) return false;
     const day = r.createdAt.slice(0, 10);
     if (f.dateFrom && day < f.dateFrom) return false;
@@ -96,6 +104,15 @@ export function applyNpsFilters(responses: NpsResponse[], f: NpsFilters): NpsRes
     }
     return true;
   });
+}
+
+/** Pessoas que aparecem no filtro de usuários: só as do time escolhido. */
+export function hostsDoTime(responses: NpsResponse[], team: TimeExecutoria | ''): string[] {
+  const nomes = responses
+    .filter((r) => !team || r.hostTeam === team)
+    .map((r) => r.hostName)
+    .filter(Boolean) as string[];
+  return [...new Set(nomes)].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
 function toDateStr(d: Date): string {

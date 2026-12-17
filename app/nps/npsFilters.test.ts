@@ -3,6 +3,7 @@ import {
   applyNpsFilters,
   categoryScores,
   emptyNpsFilters,
+  hostsDoTime,
   presetRange,
   toggleScore,
   toggleCategory,
@@ -69,6 +70,37 @@ describe('applyNpsFilters', () => {
     expect(applyNpsFilters(rs, { ...f, company: 'A' })).toHaveLength(2);
     expect(applyNpsFilters(rs, { ...f, host: 'Bia' })).toHaveLength(1);
     expect(applyNpsFilters(rs, { ...f, dateFrom: '2026-09-02', dateTo: '2026-09-10' })).toHaveLength(1);
+  });
+});
+
+describe('NPS por time', () => {
+  const rs = [
+    mk({ hostName: 'Mariza', hostTeam: 'gestao', score: 10 }),
+    mk({ hostName: 'Cláudio', hostTeam: 'gestao', score: 9 }),
+    mk({ hostName: 'Danielle', hostTeam: 'financeira', score: 6 }),
+    mk({ hostName: 'Marcelo', hostTeam: 'cs', score: 8 }),
+    mk({ hostName: 'João', hostTeam: null, score: 3 }),
+  ];
+
+  it('o time escolhido mostra só as notas de quem é daquele time', () => {
+    const f = emptyNpsFilters();
+    expect(applyNpsFilters(rs, { ...f, team: 'gestao' }).map((r) => r.hostName)).toEqual(['Mariza', 'Cláudio']);
+    expect(applyNpsFilters(rs, { ...f, team: 'financeira' }).map((r) => r.hostName)).toEqual(['Danielle']);
+    expect(applyNpsFilters(rs, { ...f, team: 'cs' }).map((r) => r.hostName)).toEqual(['Marcelo']);
+  });
+
+  it('quem não é de nenhum time só aparece em "Todos os times"', () => {
+    const f = emptyNpsFilters();
+    expect(applyNpsFilters(rs, f)).toHaveLength(5);
+    for (const team of ['gestao', 'financeira', 'cs'] as const) {
+      expect(applyNpsFilters(rs, { ...f, team }).some((r) => r.hostName === 'João')).toBe(false);
+    }
+  });
+
+  it('o filtro de usuários lista só as pessoas do time escolhido', () => {
+    expect(hostsDoTime(rs, 'gestao')).toEqual(['Cláudio', 'Mariza']);
+    expect(hostsDoTime(rs, 'cs')).toEqual(['Marcelo']);
+    expect(hostsDoTime(rs, '')).toEqual(['Cláudio', 'Danielle', 'João', 'Marcelo', 'Mariza']);
   });
 });
 

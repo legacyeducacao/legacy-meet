@@ -52,6 +52,11 @@ type Funcao = 'sdr' | 'closer';
 /** Função só existe para quem tem acesso ao Comercial. */
 const temComercial = (s: Sector | null) => s === 'comercial' || s === 'ambos';
 const SEM_FUNCAO = 'nenhuma';
+/** Time da Executoria (NPS por time). null = automático pelo Plan. */
+type Time = 'gestao' | 'financeira' | 'cs';
+type EscolhaTime = Time | 'nenhum' | null;
+const TIME_AUTOMATICO = 'auto';
+const ROTULO_TIME_CURTO: Record<Time, string> = { gestao: 'Gestão', financeira: 'Financeira', cs: 'CS' };
 type UserRow = {
   id: string;
   name: string | null;
@@ -64,6 +69,10 @@ type UserRow = {
   funcaoComercial?: Funcao | null;
   /** Permissão "Ver todas as gravações" (sem ser admin). */
   verTodasGravacoes?: boolean;
+  /** Time escolhido no Meet (null = automático). */
+  timeExecutoria?: EscolhaTime;
+  /** Time que o automático dá (executor financeiro no Plan, executor, ou nenhum). */
+  timeAutomatico?: Time | null;
 };
 
 function getInitials(name: string | null, email: string): string {
@@ -155,6 +164,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
         kickoffImpulsao?: boolean;
         funcaoComercial?: Funcao | null;
         verTodasGravacoes?: boolean;
+        timeExecutoria?: EscolhaTime;
       },
     ) => {
       const userId = u.id;
@@ -170,6 +180,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
             ...(typeof mudancas.kickoffImpulsao === 'boolean' ? { kickoffImpulsao: mudancas.kickoffImpulsao } : {}),
             ...('funcaoComercial' in mudancas ? { funcaoComercial: mudancas.funcaoComercial } : {}),
             ...(typeof mudancas.verTodasGravacoes === 'boolean' ? { verTodasGravacoes: mudancas.verTodasGravacoes } : {}),
+            ...('timeExecutoria' in mudancas ? { timeExecutoria: mudancas.timeExecutoria } : {}),
           }),
         });
         if (!res.ok) {
@@ -392,6 +403,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
                       <TableHead>Admin</TableHead>
                       <TableHead>Setor</TableHead>
                       <TableHead title="SDR agenda para um Closer; o Closer conduz a reunião">Função</TableHead>
+                      <TableHead title="Time na Executoria, usado no NPS por time. Automático: executor financeiro do Plan vai para Financeira; os demais executores, para Gestão">Time</TableHead>
                       <TableHead title="Gerenciar os kickoffs do Impulsão (admin já tem)">Kickoffs</TableHead>
                       <TableHead title="Vê as gravações de todos os setores, como um admin (admin já tem)">Todas gravações</TableHead>
                       <TableHead className="w-10"><span className="sr-only">Remover</span></TableHead>
@@ -400,7 +412,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
                   <TableBody>
                     {visiveis.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
+                        <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
                           Nenhum usuário com esse filtro.
                         </TableCell>
                       </TableRow>
@@ -457,6 +469,32 @@ export default function UsuariosClient({ meId }: { meId: string }) {
                             </Select>
                           ) : (
                             <span className="text-xs text-muted-foreground">Só Comercial</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {(u.sector ?? 'ambos') !== 'comercial' ? (
+                            <Select
+                              value={u.timeExecutoria ?? TIME_AUTOMATICO}
+                              disabled={saving[u.id]}
+                              onValueChange={(v) =>
+                                patchUser(u, { timeExecutoria: v === TIME_AUTOMATICO ? null : (v as EscolhaTime) })
+                              }
+                            >
+                              <SelectTrigger className="h-8 w-40" aria-label={`Time na Executoria: ${u.name ?? u.email}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={TIME_AUTOMATICO}>
+                                  {`Automático (${u.timeAutomatico ? ROTULO_TIME_CURTO[u.timeAutomatico] : 'sem time'})`}
+                                </SelectItem>
+                                <SelectItem value="gestao">Gestão</SelectItem>
+                                <SelectItem value="financeira">Financeira</SelectItem>
+                                <SelectItem value="cs">CS</SelectItem>
+                                <SelectItem value="nenhum">Nenhum time</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Só Executoria</span>
                           )}
                         </TableCell>
                         <TableCell>

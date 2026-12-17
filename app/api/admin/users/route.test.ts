@@ -80,3 +80,32 @@ describe('permissão kickoff_impulsao.manage na tela Usuários', () => {
     ]);
   });
 });
+
+describe('time da Executoria na tela Usuários (NPS por time)', () => {
+  it('admin escolhe o time; vazio volta ao automático; "nenhum" tira de todos', async () => {
+    await patch({ userId: 'cs-1', isAdmin: true, sector: 'ambos', timeExecutoria: 'cs' });
+    await patch({ userId: 'cs-1', isAdmin: true, sector: 'ambos', timeExecutoria: null });
+    await patch({ userId: 'cs-1', isAdmin: true, sector: 'ambos', timeExecutoria: 'nenhum' });
+    await patch({ userId: 'cs-1', isAdmin: true, sector: 'ambos', timeExecutoria: 'inventado' });
+    expect(state.upserts.map((u) => u.time_executoria)).toEqual(['cs', null, 'nenhum', null]);
+  });
+
+  it('mudar outra coisa não mexe no time', async () => {
+    await patch({ userId: 'cs-1', isAdmin: false, sector: 'executoria', verTodasGravacoes: true });
+    expect(state.upserts[0]).not.toHaveProperty('time_executoria');
+  });
+
+  it('a lista traz a escolha salva e o time automático pelo Plan', async () => {
+    state.lista = [
+      { id: 'mp', name: 'CS', email: 'cs@legacyeducacaocorp.com.br', role: 'MASTER', executor_financeiro: false, meet_user_profile: { sector: 'ambos', time_executoria: 'cs' } },
+      { id: 'fin', name: 'Fin', email: 'fin@legacyeducacaocorp.com.br', role: 'EXECUTOR', executor_financeiro: true, meet_user_profile: { sector: 'executoria' } },
+      { id: 'ex', name: 'Exec', email: 'ex@legacyeducacaocorp.com.br', role: 'EXECUTOR', executor_financeiro: false, meet_user_profile: null },
+    ];
+    const j = await (await GET()).json();
+    expect(j.users.map((u: { id: string; timeExecutoria: string | null; timeAutomatico: string | null }) => [u.id, u.timeExecutoria, u.timeAutomatico])).toEqual([
+      ['mp', 'cs', null],
+      ['fin', null, 'financeira'],
+      ['ex', null, 'gestao'],
+    ]);
+  });
+});
