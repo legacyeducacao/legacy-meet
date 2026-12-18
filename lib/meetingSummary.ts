@@ -77,15 +77,20 @@ const fmtDate = (iso: string | null) =>
 /**
  * Resumo mais recente de uma reunião da Executoria com o mesmo cliente,
  * anterior a `beforeIso`. Ignora a própria sala.
+ *
+ * Reunião restrita só entra se `podeVerRestrita` disser que quem vai ler é
+ * anfitrião dela ou admin. Sem a função, ela nunca entra (o resumo de outra
+ * reunião é lido por quem vê aquela, não por quem via a restrita).
  */
 export async function findPreviousSummary(
   tenantId: string,
   beforeIso: string,
   excludeRoom?: string,
+  podeVerRestrita?: (anterior: { hostId: string | null; coHostIds: string[] }) => boolean,
 ): Promise<MeetingSummary | null> {
   const { data } = await createAdminSupabase()
     .from('meetings')
-    .select('room_name, started_at, meet_meeting_sector!inner(sector)')
+    .select('room_name, started_at, host_id, meet_meeting_sector!inner(sector, restrita), meet_meeting_hosts(user_id)')
     .eq('tenant_id', tenantId)
     .eq('meet_meeting_sector.sector', 'executoria')
     .in('status', ['ended', 'live'])
@@ -93,8 +98,19 @@ export async function findPreviousSummary(
     .lt('started_at', beforeIso)
     .order('started_at', { ascending: false })
     .limit(8);
-  for (const m of (data ?? []) as Array<{ room_name: string }>) {
+  type Linha = {
+    room_name: string;
+    host_id: string | null;
+    meet_meeting_sector?: { restrita?: boolean | null } | { restrita?: boolean | null }[] | null;
+    meet_meeting_hosts?: { user_id: string }[] | null;
+  };
+  for (const m of (data ?? []) as unknown as Linha[]) {
     if (!m.room_name || m.room_name === excludeRoom) continue;
+    const sec = Array.isArray(m.meet_meeting_sector) ? m.meet_meeting_sector[0] : m.meet_meeting_sector;
+    if (sec?.restrita) {
+      const anterior = { hostId: m.host_id, coHostIds: (m.meet_meeting_hosts ?? []).map((h) => h.user_id) };
+      if (!podeVerRestrita?.(anterior)) continue;
+    }
     const s = await getSummary(m.room_name);
     if (s) return s;
   }

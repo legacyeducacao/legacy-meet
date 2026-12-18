@@ -15,7 +15,9 @@ export async function GET() {
 
     // Extrair roomName de cada id (formato: <roomName>__<stamp>)
     const roomNames = [...new Set(all.map((r) => r.id.split('__')[0]))];
-    const owners = await getRoomOwners(roomNames);
+    // Não-admin: falha na consulta vira erro (500), nunca lista sem saber o
+    // que é restrita. Admin vê tudo de qualquer jeito: segue sem as salas.
+    const owners = await getRoomOwners(roomNames, { estrito: !user.isAdmin });
 
     // Enriquecer itens com hostName e sector
     const enriched = all.map((r) => {
@@ -34,6 +36,7 @@ export async function GET() {
         noShow: owner?.noShow ?? false,
         meetingId: owner?.meetingId ?? null,
         coHostIds: owner?.coHostIds ?? [],
+        restrita: owner?.restrita ?? false,
         // Excluir é do dono ou admin (comercial vê tudo mas não apaga de colega).
         canDelete: user.isAdmin || (!!owner?.hostId && owner.hostId === user.id),
       };
@@ -57,13 +60,15 @@ export async function GET() {
       noShow: true,
       meetingId: n.meetingId,
       coHostIds: n.coHostIds,
+      restrita: n.restrita,
       canDelete: false,
     }));
     const enrichedTodos = [...enriched, ...noShows].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
 
     // Admin e quem tem "Ver todas as gravações": todas. Comercial: todas do
     // Comercial; Executoria: todas da Executoria; Acesso geral: as duas. As
-    // próprias (dono ou anfitrião adicional) sempre. Ver lib/acessoGravacoes.ts.
+    // próprias (dono ou anfitrião adicional) sempre. Restrita: só anfitriões
+    // e admins. Ver lib/acessoGravacoes.ts.
     const scoped = enrichedTodos.filter((r) => podeVerGravacao(user, r));
     // Situação do envio ao ExecScore (selo no card: enviada, na fila, erro...).
     const execscore = await statusDasReunioes(

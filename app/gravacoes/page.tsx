@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from '@/components/ui/custom-toast';
-import { Search, ChevronLeft, ChevronRight, Trash2, Video, CheckCircle2, Clock, AlertTriangle, MinusCircle } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Trash2, Video, CheckCircle2, Clock, AlertTriangle, MinusCircle, Lock } from 'lucide-react';
+import { AJUDA_RESTRITA } from '@/components/RestritaSwitch';
 import { AppShell } from '@/components/AppShell';
 import { PageHeader } from '@/components/patterns/PageHeader';
 import { EmptyState } from '@/components/patterns/EmptyState';
@@ -42,6 +43,8 @@ interface Rec {
   /** Envio ao ExecScore: aguardando, processando, enviada, erro, descartada. */
   execscoreStatus?: string | null;
   canDelete?: boolean;
+  /** Reunião restrita: só anfitriões e admins veem. */
+  restrita?: boolean;
 }
 
 function formatDate(iso: string): string {
@@ -391,6 +394,11 @@ export default function GravacoesPage() {
                     <CardContent>
                       <div className="flex flex-wrap gap-1.5">
                         {rec.storage === 'gdrive' && <Badge variant="secondary">Google Drive</Badge>}
+                        {rec.restrita && (
+                          <Badge variant="outline" title={AJUDA_RESTRITA}>
+                            <Lock /> Restrita
+                          </Badge>
+                        )}
                         {rec.noShow && <Badge variant="destructive">No-show</Badge>}
                         <SeloExecScore status={rec.execscoreStatus} />
                         {rec.semGravacao ? (

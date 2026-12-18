@@ -3,7 +3,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from '@/components/ui/custom-toast';
-import { ArrowLeft, Download, RotateCcw, Search } from 'lucide-react';
+import { ArrowLeft, Download, Lock, LockOpen, RotateCcw, Search } from 'lucide-react';
+import { AJUDA_RESTRITA } from '@/components/RestritaSwitch';
 import type { RecordingManifest } from '@/lib/recordings';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui/button';
@@ -39,8 +40,36 @@ function highlight(text: string, query: string): React.ReactNode {
   );
 }
 
-export function RecordingDetail({ manifest }: { manifest: RecordingManifest }) {
+export function RecordingDetail({
+  manifest,
+  restrita: restritaInicial,
+}: {
+  manifest: RecordingManifest;
+  restrita: { ativa: boolean; podeMudar: boolean };
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [restrita, setRestrita] = useState(restritaInicial.ativa);
+  const [salvandoRestrita, setSalvandoRestrita] = useState(false);
+  const alternarRestrita = async () => {
+    const nova = !restrita;
+    setSalvandoRestrita(true);
+    try {
+      const res = await fetch(`/api/recordings/${encodeURIComponent(manifest.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restrita: nova }),
+      });
+      if (!res.ok) throw new Error((await res.text()) || 'Falha ao salvar');
+      setRestrita(nova);
+      toast.success(nova ? 'Reunião restrita' : 'Reunião aberta ao setor', {
+        description: nova ? 'Só os anfitriões e os admins veem esta gravação.' : 'Quem é do setor volta a ver esta gravação.',
+      });
+    } catch (e) {
+      toast.error('Não foi possível mudar', { description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setSalvandoRestrita(false);
+    }
+  };
   const [query, setQuery] = useState('');
   const [retrying, setRetrying] = useState(false);
   const [requeued, setRequeued] = useState(false);
@@ -145,9 +174,27 @@ export function RecordingDetail({ manifest }: { manifest: RecordingManifest }) {
               ) : (
                 <Badge variant="secondary">MinIO</Badge>
               )}
+              {restrita && (
+                <Badge variant="outline" title={AJUDA_RESTRITA}>
+                  <Lock /> Restrita
+                </Badge>
+              )}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
               <PilaresExecScoreButton room={manifest.roomName} />
+              {restritaInicial.podeMudar && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                  disabled={salvandoRestrita}
+                  onClick={alternarRestrita}
+                  title={restrita ? 'Quem é do setor volta a ver esta gravação.' : AJUDA_RESTRITA}
+                >
+                  {restrita ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                  {restrita ? 'Abrir para o setor' : 'Tornar restrita'}
+                </Button>
+              )}
             </div>
           </div>
         </div>

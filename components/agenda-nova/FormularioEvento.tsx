@@ -25,6 +25,7 @@ import { pedeSoConfirmacao } from '@/lib/agenda/regras';
 import { CAPACIDADE_MAX, CAPACIDADE_MIN, CAPACIDADE_PADRAO } from '@/lib/kickoff/regras';
 import { ListaConflitos } from './Dialogos';
 import { EscolhaCloser } from './EscolhaCloser';
+import { RestritaSwitch } from '@/components/RestritaSwitch';
 import { ROTULO_SETOR, type SetorReuniao } from '@/lib/setorReuniao';
 import type { Cliente } from './Cartoes';
 
@@ -44,6 +45,8 @@ export interface ValoresEvento {
   gravar: boolean;
   transcrever: boolean;
   onboarding: boolean;
+  /** Reunião restrita: gravação só dos anfitriões e admins. */
+  restrita: boolean;
   coHostIds: string[];
   guestEmails: string;
   /** Modelo escolhido (ex.: Legado 1 a 1). */
@@ -501,6 +504,7 @@ export function FormularioEvento({
                   />
                 </div>
               ))}
+              <RestritaSwitch id="f-restrita" checked={v.restrita} onChange={(c) => set('restrita', c)} />
             </div>
           )}
 
@@ -579,6 +583,7 @@ export function valoresIniciais(inicio: Date, fim: Date, setor: SetorReuniao): V
     gravar: true,
     transcrever: true,
     onboarding: false,
+    restrita: false,
     coHostIds: [],
     guestEmails: '',
   };

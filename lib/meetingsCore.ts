@@ -26,6 +26,8 @@ export interface CriarReunioesInput {
   record: boolean;
   transcribe: boolean;
   onboarding: boolean;
+  /** Reunião restrita: gravação só dos anfitriões e admins. Padrão: false. */
+  restrita?: boolean;
   /** Já normalizados (só equipe, sem o anfitrião). */
   coHostIds: string[];
   team: MembroEquipe[];
@@ -79,6 +81,7 @@ export async function criarReunioes(i: CriarReunioesInput): Promise<CriarReunioe
       meeting_id: meetingId,
       sector: i.sector,
       onboarding: i.sector === 'executoria' && i.onboarding,
+      restrita: i.restrita === true,
     })),
   );
   if (sectorError) {

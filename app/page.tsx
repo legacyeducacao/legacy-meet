@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { OnboardingSwitch } from '@/components/OnboardingSwitch';
+import { RestritaSwitch } from '@/components/RestritaSwitch';
 import { ROTULO_SETOR, type SetorReuniao } from '@/lib/setorReuniao';
 
 type Client = { id: string; name: string };
@@ -26,6 +27,7 @@ export default function Page() {
   const [record, setRecord] = useState(true);
   const [transcribe, setTranscribe] = useState(true);
   const [onboarding, setOnboarding] = useState(false);
+  const [restrita, setRestrita] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -106,6 +108,7 @@ export default function Page() {
       sector,
       record,
       transcribe,
+      restrita,
       title: title.trim(),
     };
     if (sector === 'executoria') {
@@ -231,6 +234,7 @@ export default function Page() {
                 {sector === 'executoria' && (
                   <OnboardingSwitch id="onboarding" checked={onboarding} onChange={setOnboarding} />
                 )}
+                <RestritaSwitch id="restrita" checked={restrita} onChange={setRestrita} />
               </div>
 
               {error && <p className="text-sm font-medium text-destructive">{error}</p>}

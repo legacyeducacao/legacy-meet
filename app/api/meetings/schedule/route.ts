@@ -28,6 +28,8 @@ export async function POST(req: NextRequest) {
     transcribe?: boolean;
     /** Reunião de onboarding (Executoria): não vai para o ExecScore. */
     onboarding?: boolean;
+    /** Reunião restrita: gravação só dos anfitriões e admins. */
+    restrita?: boolean;
     /** Outros anfitriões (ids de colaboradores) — ex.: o Closer da sessão. */
     coHostIds?: string[];
     /** E-mails dos clientes convidados (recebem o convite do Google Agenda). */
@@ -104,6 +106,7 @@ export async function POST(req: NextRequest) {
     record: body.record !== false,
     transcribe: body.transcribe !== false,
     onboarding: body.onboarding === true,
+    restrita: body.restrita === true,
     coHostIds,
     team,
     guestEmails: guests.emails,
