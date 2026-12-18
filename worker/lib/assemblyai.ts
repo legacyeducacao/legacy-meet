@@ -114,12 +114,13 @@ export interface SpeechModelPrice {
 // Tabela pública (https://www.assemblyai.com/pricing, atualizada em 2026-12-11), em US$ por hora de áudio, transcrição
 // assíncrona. Os adicionais se somam ao preço do modelo. A cobrança é proporcional ao segundo de áudio; transcrição
 // que falha não é cobrada.
-// - Universal-3.5 Pro: só tem a diarização "experimental" (+0,065). O preço dos keyterms neste modelo não aparece na
-//   página; fica o dos outros modelos (+0,05) até conferir com o painel da AssemblyAI (Cost and Usage).
+// - Universal-3.5 Pro: a página fala em diarização "experimental" (+0,065) e não diz o preço dos keyterms, mas a fatura
+//   cobra +0,02 pela diarização e +0,05 pelos keyterms (painel da AssemblyAI, Cost and Usage, por produto, conferido
+//   em 2026-12-18 com 27,6 h de áudio de 17/12, hora a hora). Vale a fatura: US$ 0,28 por hora.
 // - AssemblyAI-STT-3.7: o substituto do 3.5 Pro (a AssemblyAI passa os pedidos para ele quando aposentar o 3.5 Pro);
 //   diarização "standard" (+0,02).
 export const PRICE_USD_PER_HOUR: Record<string, SpeechModelPrice> = {
-  'universal-3-5-pro': { base: 0.21, diarization: 0.065, keyterms: 0.05, sentiment: 0.02, entities: 0.08 },
+  'universal-3-5-pro': { base: 0.21, diarization: 0.02, keyterms: 0.05, sentiment: 0.02, entities: 0.08 },
   'assemblyai-stt-3-7': { base: 0.21, diarization: 0.02, keyterms: 0.05, sentiment: 0.02, entities: 0.08 },
 };
 
