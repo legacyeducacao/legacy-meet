@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import { getManifest, canAccessRecording } from '@/lib/recordings';
+import { getManifest, canAccessRecording, getRoomOwners } from '@/lib/recordings';
 import { getCurrentUser } from '@/lib/auth';
+import { podeMudarRestrita } from '@/lib/acessoGravacoes';
 import { RecordingDetail } from './RecordingDetail';
 import { AppShell } from '@/components/AppShell';
 import { Card, CardContent } from '@/components/ui/card';
@@ -36,5 +37,13 @@ export default async function Page(ctx: { params: Promise<{ id: string }> }) {
     );
   }
 
-  return <RecordingDetail manifest={manifest} />;
+  // Reunião restrita: selo para todos que veem; o botão só para o dono ou admin.
+  const roomName = id.split('__')[0];
+  const owner = (await getRoomOwners([roomName])).get(roomName);
+  const restrita = {
+    ativa: owner?.restrita === true,
+    podeMudar: !!owner && !!user && podeMudarRestrita(user, owner),
+  };
+
+  return <RecordingDetail manifest={manifest} restrita={restrita} />;
 }

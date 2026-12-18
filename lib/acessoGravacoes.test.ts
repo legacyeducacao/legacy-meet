@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERMISSAO_VER_TODAS_GRAVACOES, podeVerGravacao } from './acessoGravacoes';
+import { PERMISSAO_VER_TODAS_GRAVACOES, podeMudarRestrita, podeVerGravacao } from './acessoGravacoes';
 import { alternarCapacidade, lerCapacidades } from './kickoff/regras';
 
 const com = { hostId: 'outro', coHostIds: [], sector: 'comercial' };
@@ -45,6 +45,24 @@ describe('quem vê cada gravação', () => {
     for (const u of [pessoa('comercial', { isAdmin: true }), pessoa('comercial', { capacidades: [PERMISSAO_VER_TODAS_GRAVACOES] })]) {
       for (const g of [com, exe, avulsa, semSetor]) expect(podeVerGravacao(u, g)).toBe(true);
     }
+  });
+
+  it('restrita: só anfitriões e admin, em qualquer setor', () => {
+    for (const g of [com, exe, avulsa, semSetor].map((x) => ({ ...x, restrita: true }))) {
+      expect(podeVerGravacao(pessoa('ambos'), g)).toBe(false);
+      expect(podeVerGravacao(pessoa(g.sector), g)).toBe(false);
+      expect(podeVerGravacao(pessoa('comercial', { capacidades: [PERMISSAO_VER_TODAS_GRAVACOES] }), g)).toBe(false);
+      expect(podeVerGravacao(pessoa('comercial', { isAdmin: true }), g)).toBe(true);
+      expect(podeVerGravacao(pessoa(null), { ...g, hostId: 'eu' })).toBe(true);
+      expect(podeVerGravacao(pessoa(null), { ...g, coHostIds: ['eu'] })).toBe(true);
+    }
+  });
+
+  it('ligar ou desligar restrita: dono ou admin (anfitrião adicional não)', () => {
+    expect(podeMudarRestrita({ id: 'eu', isAdmin: false }, { hostId: 'eu' })).toBe(true);
+    expect(podeMudarRestrita({ id: 'eu', isAdmin: true }, { hostId: 'outro' })).toBe(true);
+    expect(podeMudarRestrita({ id: 'eu', isAdmin: false }, { hostId: 'outro' })).toBe(false);
+    expect(podeMudarRestrita({ id: 'eu', isAdmin: false }, { hostId: null })).toBe(false);
   });
 
   it('a permissão convive com a do kickoff no perfil', () => {

@@ -87,6 +87,8 @@ type CorpoCriar = {
   gravar?: boolean;
   transcrever?: boolean;
   onboarding?: boolean;
+  /** Reunião restrita: gravação só dos anfitriões e admins. */
+  restrita?: boolean;
   coHostIds?: string[];
   guestEmails?: string[] | string;
   /** Admin agendando para outro executor. */
@@ -205,6 +207,7 @@ export async function POST(req: NextRequest) {
     record: kickoff ? false : b.gravar !== false,
     transcribe: kickoff ? false : b.transcrever !== false,
     onboarding: kickoff ? true : b.onboarding === true,
+    restrita: !kickoff && b.restrita === true,
     coHostIds,
     team,
     guestEmails: guests.emails,

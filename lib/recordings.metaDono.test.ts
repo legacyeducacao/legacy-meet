@@ -11,6 +11,7 @@ const dono: RoomOwner = {
   clientName: 'Padaria Exemplo',
   noShow: false,
   coHostIds: [],
+  restrita: false,
 };
 
 describe('metaComDonoDoBanco (Transcrever novamente)', () => {

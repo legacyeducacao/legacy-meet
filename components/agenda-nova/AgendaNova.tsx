@@ -236,6 +236,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
         gravar: v.gravar,
         transcrever: v.transcrever,
         onboarding: v.onboarding,
+        restrita: v.restrita,
         coHostIds: v.coHostIds,
         guestEmails: v.guestEmails,
         templateId: v.templateId,

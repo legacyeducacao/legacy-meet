@@ -18,6 +18,8 @@ export async function POST(req: NextRequest) {
     transcribe?: boolean;
     /** Reunião de onboarding (Executoria): não vai para o ExecScore. */
     onboarding?: boolean;
+    /** Reunião restrita: gravação só dos anfitriões e admins. */
+    restrita?: boolean;
   };
   const sector = lerSetorReuniao(body.sector);
   // A empresa não vem só do corpo: equipe, setor e carteira são conferidos aqui.
@@ -56,6 +58,7 @@ export async function POST(req: NextRequest) {
       meeting_id: meeting.id,
       sector,
       onboarding: sector === 'executoria' && body.onboarding === true,
+      restrita: body.restrita === true,
     });
   if (sectorError) {
     // não deixa reunião "fantasma" sem setor: desfaz a reunião e falha.

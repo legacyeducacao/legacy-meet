@@ -251,9 +251,17 @@ export type RoomOwner = {
   noShow: boolean;
   /** Anfitriões adicionais programados (ex.: o Closer marcado pelo SDR). */
   coHostIds: string[];
+  /** Reunião restrita: gravação só dos anfitriões e admins (lib/acessoGravacoes.ts). */
+  restrita: boolean;
 };
 
-export async function getRoomOwners(roomNames: string[]): Promise<Map<string, RoomOwner>> {
+/**
+ * Dono, setor e anfitriões de cada sala. Erro de consulta: por padrão loga e
+ * segue sem aquelas salas; com `estrito` lança. Quem decide ACESSO usa o
+ * estrito: sala ausente por falha não pode cair na regra de "sem reunião no
+ * banco" e abrir uma gravação restrita.
+ */
+export async function getRoomOwners(roomNames: string[], opts: { estrito?: boolean } = {}): Promise<Map<string, RoomOwner>> {
   const out = new Map<string, RoomOwner>();
   if (!roomNames.length) return out;
   const admin = createAdminSupabase();
@@ -266,15 +274,17 @@ export async function getRoomOwners(roomNames: string[]): Promise<Map<string, Ro
       admin
         .from('meetings')
         .select(
-          'id, room_name, title, host_id, status, users:host_id(name), client_tenants:tenant_id(name), meet_meeting_sector(sector), meet_meeting_hosts(user_id)',
+          'id, room_name, title, host_id, status, users:host_id(name), client_tenants:tenant_id(name), meet_meeting_sector(sector, restrita), meet_meeting_hosts(user_id)',
         )
         .in('room_name', batch),
     ),
   );
   const data: unknown[] = [];
   for (const r of results) {
-    if (r.error) console.error('getRoomOwners', r.error);
-    else data.push(...(r.data ?? []));
+    if (r.error) {
+      console.error('getRoomOwners', r.error);
+      if (opts.estrito) throw new Error(`getRoomOwners: ${r.error.message}`);
+    } else data.push(...(r.data ?? []));
   }
   for (const m of (data ?? []) as Array<{
     id: string;
@@ -284,7 +294,7 @@ export async function getRoomOwners(roomNames: string[]): Promise<Map<string, Ro
     status?: string | null;
     users?: { name?: string | null } | null;
     client_tenants?: { name?: string | null } | null;
-    meet_meeting_sector?: { sector?: string | null } | null;
+    meet_meeting_sector?: { sector?: string | null; restrita?: boolean | null } | null;
     meet_meeting_hosts?: { user_id: string }[] | null;
   }>) {
     out.set(m.room_name, {
@@ -297,6 +307,7 @@ export async function getRoomOwners(roomNames: string[]): Promise<Map<string, Ro
       title: m.title?.trim() || null,
       noShow: m.status === 'no_show',
       coHostIds: (m.meet_meeting_hosts ?? []).map((h) => h.user_id),
+      restrita: m.meet_meeting_sector?.restrita === true,
     });
   }
   return out;
@@ -312,6 +323,7 @@ export type NoShowSemGravacao = {
   hostName: string | null;
   sector: string | null;
   coHostIds: string[];
+  restrita: boolean;
 };
 
 /**
@@ -322,7 +334,7 @@ export async function listarNoShowSemGravacao(salasComGravacao: Set<string>, dia
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
   const { data, error } = await createAdminSupabase()
     .from('meetings')
-    .select('id, room_name, title, host_id, started_at, scheduled_start_at, users:host_id(name), meet_meeting_sector(sector), meet_meeting_hosts(user_id)')
+    .select('id, room_name, title, host_id, started_at, scheduled_start_at, users:host_id(name), meet_meeting_sector(sector, restrita), meet_meeting_hosts(user_id)')
     .eq('status', 'no_show')
     .gte('scheduled_start_at', desde)
     .order('scheduled_start_at', { ascending: false })
@@ -339,7 +351,7 @@ export async function listarNoShowSemGravacao(salasComGravacao: Set<string>, dia
     started_at: string | null;
     scheduled_start_at: string;
     users?: { name?: string | null } | null;
-    meet_meeting_sector?: { sector?: string | null } | { sector?: string | null }[] | null;
+    meet_meeting_sector?: { sector?: string | null; restrita?: boolean | null } | { sector?: string | null; restrita?: boolean | null }[] | null;
     meet_meeting_hosts?: { user_id: string }[] | null;
   };
   return ((data ?? []) as unknown as Linha[])
@@ -355,6 +367,7 @@ export async function listarNoShowSemGravacao(salasComGravacao: Set<string>, dia
         hostName: m.users?.name ?? null,
         sector: sec?.sector ?? null,
         coHostIds: (m.meet_meeting_hosts ?? []).map((h) => h.user_id),
+        restrita: sec?.restrita === true,
       };
     });
 }
@@ -362,11 +375,15 @@ export async function listarNoShowSemGravacao(salasComGravacao: Set<string>, dia
 /** Abre uma gravação: mesma regra da lista (lib/acessoGravacoes.ts). */
 export async function canAccessRecording(id: string, user: QuemVe | null): Promise<boolean> {
   if (!user) return false;
-  if (veTodasAsGravacoes(user)) return true;
+  if (user.isAdmin) return true;
   const roomName = id.split('__')[0];
-  const owners = await getRoomOwners([roomName]);
+  // Falha na consulta = nega (não dá para saber se é restrita).
+  const owners = await getRoomOwners([roomName], { estrito: true }).catch(() => null);
+  if (!owners) return false;
   const o = owners.get(roomName);
-  if (!o) return false;
+  // Gravação sem reunião no banco: só quem vê todas. Com reunião, a regra
+  // completa (a restrita fecha até para a permissão "Ver todas").
+  if (!o) return veTodasAsGravacoes(user);
   return podeVerGravacao(user, o);
 }
 
