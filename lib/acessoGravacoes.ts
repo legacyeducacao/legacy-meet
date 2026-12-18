@@ -30,7 +30,10 @@ export function veTodasAsGravacoes(u: QuemVe): boolean {
   return u.isAdmin || (u.capacidades ?? []).includes(PERMISSAO_VER_TODAS_GRAVACOES);
 }
 
-export function ehAnfitriao(u: Pick<QuemVe, 'id'>, g: Pick<GravacaoDono, 'hostId' | 'coHostIds'>): boolean {
+export function ehAnfitriao(
+  u: Pick<QuemVe, 'id'>,
+  g: Pick<GravacaoDono, 'hostId' | 'coHostIds'>,
+): boolean {
   return (g.hostId !== null && g.hostId === u.id) || g.coHostIds.includes(u.id);
 }
 
@@ -44,6 +47,9 @@ export function podeVerGravacao(u: QuemVe, g: GravacaoDono): boolean {
 }
 
 /** Ligar ou desligar "restrita" depois de criada: o dono da reunião ou um admin. */
-export function podeMudarRestrita(u: Pick<QuemVe, 'id' | 'isAdmin'>, g: Pick<GravacaoDono, 'hostId'>): boolean {
+export function podeMudarRestrita(
+  u: Pick<QuemVe, 'id' | 'isAdmin'>,
+  g: Pick<GravacaoDono, 'hostId'>,
+): boolean {
   return u.isAdmin || (g.hostId !== null && g.hostId === u.id);
 }

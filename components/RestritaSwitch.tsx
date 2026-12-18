@@ -4,7 +4,8 @@ import { Lock } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 
-export const AJUDA_RESTRITA = 'Gravação, transcrição e resumo ficam só com os anfitriões e os admins. O resto do setor não vê.';
+export const AJUDA_RESTRITA =
+  'Gravação, transcrição e resumo ficam só com os anfitriões e os admins. O resto do setor não vê.';
 
 /**
  * "Reunião restrita" (qualquer setor), abaixo de Gravar/Transcrever na criação
@@ -26,7 +27,9 @@ export function RestritaSwitch({
           <Lock className="h-3.5 w-3.5" aria-hidden />
           Reunião restrita
         </span>
-        <span className="block text-xs text-muted-foreground">Só os anfitriões e os admins veem a gravação</span>
+        <span className="block text-xs text-muted-foreground">
+          Só os anfitriões e os admins veem a gravação
+        </span>
       </Label>
       <Switch id={id} checked={checked} onCheckedChange={onChange} />
     </div>

@@ -31,11 +31,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const user = await getCurrentUser();
   if (!user) return new NextResponse('Não autorizado', { status: 401 });
   const body = (await req.json().catch(() => ({}))) as { restrita?: unknown };
-  if (typeof body.restrita !== 'boolean') return new NextResponse('Informe restrita (true ou false)', { status: 400 });
+  if (typeof body.restrita !== 'boolean')
+    return new NextResponse('Informe restrita (true ou false)', { status: 400 });
   const roomName = id.split('__')[0];
   const owner = (await getRoomOwners([roomName])).get(roomName);
   if (!owner) return new NextResponse('Reunião não encontrada', { status: 404 });
-  if (!podeMudarRestrita(user, owner)) return new NextResponse('Só o dono da reunião ou um admin muda isso', { status: 403 });
+  if (!podeMudarRestrita(user, owner))
+    return new NextResponse('Só o dono da reunião ou um admin muda isso', { status: 403 });
   const { data, error } = await createAdminSupabase()
     .from('meet_meeting_sector')
     .update({ restrita: body.restrita })
@@ -43,7 +45,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     .select('meeting_id');
   if (error) return new NextResponse('Falha ao salvar: ' + error.message, { status: 500 });
   // Reunião sem linha de setor (antiga ou criada pelo CRM): nada foi salvo.
-  if (!data?.length) return new NextResponse('Esta reunião não tem setor registrado: não dá para restringir', { status: 409 });
+  if (!data?.length)
+    return new NextResponse('Esta reunião não tem setor registrado: não dá para restringir', {
+      status: 409,
+    });
   return NextResponse.json({ ok: true, restrita: body.restrita });
 }
 

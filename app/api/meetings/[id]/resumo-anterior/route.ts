@@ -30,8 +30,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   const before = m.started_at ?? m.scheduled_start_at ?? new Date().toISOString();
   // Reunião restrita anterior: só se quem pede for anfitrião dela ou admin.
-  const resumo = await findPreviousSummary(m.tenant_id, before, m.room_name ?? undefined, (anterior) =>
-    user.isAdmin || ehAnfitriao(user, anterior),
+  const resumo = await findPreviousSummary(
+    m.tenant_id,
+    before,
+    m.room_name ?? undefined,
+    (anterior) => user.isAdmin || ehAnfitriao(user, anterior),
   );
   return NextResponse.json({ resumo });
 }
