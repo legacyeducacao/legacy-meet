@@ -158,9 +158,9 @@ describe('AssemblyAIClient', () => {
 });
 
 describe('estimateCostUsd', () => {
-  it('Universal-3.5 Pro, 1h: diarização experimental (0,065) + keyterms = US$ 0,325; sem keyterms 0,275', () => {
-    expect(estimateCostUsd(3600, { model: 'universal-3-5-pro', keyterms: true })).toBeCloseTo(0.325, 6);
-    expect(estimateCostUsd(3600, { model: 'universal-3-5-pro', keyterms: false })).toBeCloseTo(0.275, 6);
+  it('Universal-3.5 Pro, 1h, como a fatura cobra: diarização (0,02) + keyterms (0,05) = US$ 0,28; sem keyterms 0,23', () => {
+    expect(estimateCostUsd(3600, { model: 'universal-3-5-pro', keyterms: true })).toBeCloseTo(0.28, 6);
+    expect(estimateCostUsd(3600, { model: 'universal-3-5-pro', keyterms: false })).toBeCloseTo(0.23, 6);
   });
 
   it('STT-3.7 (o substituto), 1h: diarização standard (0,02) + keyterms = US$ 0,28', () => {
@@ -168,20 +168,20 @@ describe('estimateCostUsd', () => {
   });
 
   it('sem modelo ou modelo fora da tabela: usa o preço do modelo padrão', () => {
-    expect(estimateCostUsd(3600, { keyterms: true })).toBeCloseTo(0.325, 6);
-    expect(estimateCostUsd(3600, { model: 'modelo-novo', keyterms: true })).toBeCloseTo(0.325, 6);
-    expect(estimateCostUsd(3600, { model: ' Universal-3-5-Pro ', keyterms: false })).toBeCloseTo(0.275, 6);
+    expect(estimateCostUsd(3600, { keyterms: true })).toBeCloseTo(0.28, 6);
+    expect(estimateCostUsd(3600, { model: 'modelo-novo', keyterms: true })).toBeCloseTo(0.28, 6);
+    expect(estimateCostUsd(3600, { model: ' Universal-3-5-Pro ', keyterms: false })).toBeCloseTo(0.23, 6);
   });
 
   it('adicionais pagos somam ao preço', () => {
     expect(
       estimateCostUsd(3600, { model: 'universal-3-5-pro', keyterms: false, sentiment: true, entities: true }),
-    ).toBeCloseTo(0.375, 6);
+    ).toBeCloseTo(0.33, 6);
   });
 
   it('reunião curta não vira zero', () => {
-    // 10 s de áudio a US$ 0,325/h = US$ 0,000903
-    expect(estimateCostUsd(10, { model: 'universal-3-5-pro', keyterms: true })).toBeCloseTo(0.000903, 6);
+    // 10 s de áudio a US$ 0,28/h = US$ 0,000778
+    expect(estimateCostUsd(10, { model: 'universal-3-5-pro', keyterms: true })).toBeCloseTo(0.000778, 6);
   });
 
   it('tarifa fixa por env substitui a tabela', () => {

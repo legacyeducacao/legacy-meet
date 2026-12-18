@@ -44,14 +44,15 @@ Para o Nextrace mostrar o valor mais perto da fatura:
 - **Transcrição** (`PRICE_USD_PER_HOUR` e `estimateCostUsd`, em `../assemblyai.ts`): preço por hora de áudio, cobrado
   por segundo, do modelo que a AssemblyAI diz ter usado (`speech_model_used`):
 
-  | Modelo                            | Base | Separar as vozes        | Keyterms           | Total por hora (como o Meet pede) |
-  | --------------------------------- | ---- | ----------------------- | ------------------ | --------------------------------- |
-  | `universal-3-5-pro` (o de hoje)   | 0,21 | +0,065 ("experimental") | +0,05 (a conferir) | US$ 0,325                         |
-  | `assemblyai-stt-3-7` (substituto) | 0,21 | +0,02 ("standard")      | +0,05              | US$ 0,28                          |
+  | Modelo                            | Base | Separar as vozes    | Keyterms            | Total por hora (como o Meet pede) |
+  | --------------------------------- | ---- | ------------------- | ------------------- | --------------------------------- |
+  | `universal-3-5-pro` (o de hoje)   | 0,21 | +0,02 (pela fatura) | +0,05 (pela fatura) | US$ 0,28                          |
+  | `assemblyai-stt-3-7` (substituto) | 0,21 | +0,02 ("standard")  | +0,05               | US$ 0,28                          |
 
   O Universal-3.5 Pro está descontinuado: quando a AssemblyAI o aposentar, os pedidos vão sozinhos para o STT-3.7, e
-  o preço segue o modelo usado. A página não diz o preço dos keyterms no 3.5 Pro; ficou o dos outros modelos até
-  conferir com o painel. Sentimento (+0,02) e entidades (+0,08) só entram se ligados. Se a conta tiver preço
+  o preço segue o modelo usado. Para o 3.5 Pro, a página de preços fala em separar as vozes "experimental" a +0,065 e
+  não diz o preço dos keyterms; a fatura (painel da AssemblyAI, Cost and Usage, por produto, conferido em 18/12/2026)
+  cobra +0,02 e +0,05, e é ela que vale. Sentimento (+0,02) e entidades (+0,08) só entram se ligados. Se a conta tiver preço
   diferente da tabela, `ASSEMBLYAI_RATE_USD_PER_HOUR` fixa a tarifa total por hora.
 
 - **Transcrição que falhou:** a AssemblyAI não cobra. Quando o provedor recusa o pedido ou devolve erro, o custo vai
