@@ -1,6 +1,6 @@
 # Agendamento pessoal no Legacy Meet (começando pelo kickoff da Executoria Financeira): desenho
 
-Status: **aguardando aprovação**. Nada foi implementado. Nenhuma tabela foi criada.
+Status: **aprovado em 23/12/2026** com os padrões da seção 11. Fase 1 pronta (migration e regras, com testes); nada aplicado em produção. O que a implementação ajustou está na seção 12.
 
 ## 1. O que existe hoje (levantamento de 23/12/2026, só leitura)
 
@@ -193,3 +193,22 @@ A esteira do Plan decide como mostrar cada situação. Marcar a etapa como concl
 | Cliente remarcar ou cancelar sozinho | Não na primeira versão: fala com a equipe |
 | Validade do link | 90 dias (como no Impulsão) |
 | Convite do Google para o cliente | Sim, no e-mail informado |
+
+## 12. Andamento
+
+### Fase 1 (23/12/2026): migration e regras
+
+- **Migration:** [integracoes/agendamento/001_agendamento.sql](../../integracoes/agendamento/001_agendamento.sql). **Não aplicada.** Depende da agenda 001, do kickoff 001 e do comercial 004 (já aplicadas).
+- **Regras puras:** [lib/agendamento/regras.ts](../../lib/agendamento/regras.ts). Calculam os horários do link com o motor da agenda e tiram do que vai ao visitante os ids e as regras de cálculo.
+- **Testes:** [lib/agendamento/banco.test.ts](../../lib/agendamento/banco.test.ts) (35, PGlite com as migrations reais) e [lib/agendamento/regras.test.ts](../../lib/agendamento/regras.test.ts) (12).
+
+O que mudou em relação ao desenho:
+
+- **O link fica gravado no convite.** O banco não conhece o endereço oficial (`KICKOFF_PUBLIC_BASE_URL`): o servidor passa o endereço ao gerar e o link completo fica no convite. Assim a função do Plan devolve `link_agendamento` pronto.
+- **Estado `encerrada` na reserva.** Quando a empresa agenda de novo depois de faltar, de ter a reunião cancelada na agenda ou de ter feito a reunião num tipo que permite repetir, a reserva anterior fica `encerrada`, e a nova passa a valer. Uma reserva valendo por empresa e tipo.
+- **O intervalo entre reuniões entra na conferência do banco.** O servidor calcula o intervalo de quem conduz (mínimo da empresa ou o da pessoa) e passa à função, que confere sobreposição com esse intervalo, sob trava.
+- **Reserva sem reunião por mais de 15 minutos é cancelada** na próxima tentativa (servidor que caiu entre gravar a reserva e criar a reunião). Assim o horário não fica preso.
+- **Cancelar pela equipe** marca a reserva e devolve a reunião, que o servidor cancela pelo caminho de sempre da agenda.
+- **Permissão nova `agendamento.manage`** entra na lista de permissões do perfil do Meet. Também podem gerir o tipo quem o conduz e o admin.
+- **Co-anfitrião:** a conferência no banco olha as reuniões em que a pessoa é dona. As reuniões em que ela é anfitriã adicional entram na conferência do servidor (motor da agenda com co-anfitrião).
+
