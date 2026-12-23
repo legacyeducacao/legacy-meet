@@ -250,3 +250,9 @@ O que mudou em relação ao desenho:
   - [lib/agendamento/equipeRegras.test.ts](../../lib/agendamento/equipeRegras.test.ts) (8);
   - [app/api/agenda/agendamentos/route.test.ts](../../app/api/agenda/agendamentos/route.test.ts) (7);
   - painel no banco ([lib/agendamento/banco.test.ts](../../lib/agendamento/banco.test.ts), 3 novos).
+
+### Fase 4 (23/12/2026): guia para o Plan
+
+- [docs/agendamento/integracao-plan.md](integracao-plan.md): como ler `agendamentos_das_empresas` na esteira. Cobre quem vê o quê, as colunas, o que cada situação quer dizer, como cruzar com `agenda_do_cliente()` pelo `reuniao_id` e uma sugestão de tela.
+- O guia deixa claro que concluir a etapa é decisão do Plan: o Meet não escreve em `client_casa_progresso`.
+- Nenhuma mudança de código nesta fase.
