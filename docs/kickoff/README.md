@@ -2,17 +2,39 @@
 
 Documento permanente do módulo de kickoff: o que é, como funciona e como operar. Atualizar a cada etapa.
 
-| Etapa | O que entrega | Situação |
+| Etapa | O que entrega | Situação (23/12/2026) |
 |---|---|---|
-| M1 | Sessão de kickoff como evento da agenda, permissão `kickoff_impulsao.manage`, seção "Kickoffs Impulsão", filtro na agenda | **Código local (sem commit). Banco pronto e empresa organizadora criada em 12/11/2026. Configurado só no ambiente local. Operação real bloqueada** até os passos 4 (servidor) e 5 da Instalação |
-| M2 | Reservas das empresas pela equipe (capacidade, kickoff único por empresa, comparecimento e conclusão manuais, reagendamento por ausência, remanejar, cancelar, histórico) e regras para mexer em sessão com reservas | **Código local (sem commit). Migrations `003` e `004` aplicadas em produção em 12/11/2026** (seção "Reservas (M2)"). Operação real ainda depende dos passos 4 e 5 da Instalação |
-| M3 | Convite por empresa e página pública `/impulsao/agendar/<código>` | **Código local (sem commit). Migration `005` aplicada em produção em 12/11/2026, pelo SQL Editor** (seção "Convites e agendamento público (M3)") |
-| M4 | Zoom E1: sala recorrente do Impulsão (cliente OAuth, validação, ativação e troca da sala) | **Código local (sem commit). Migration `006` aplicada em produção em 13/11/2026, pelo SQL Editor, e conferida por leitura no mesmo dia** (seção "Migration 006 aplicada") |
-| M5 | Zoom E2: inscrição do participante na sala, acesso individual por empresa, `/impulsao/reuniao/<código>` | **Código local (sem commit). Migration `007` aplicada em produção em 13/11/2026, pelo SQL Editor, e conferida por leitura no mesmo dia** (seção "Migration 007 aplicada"). Nenhuma inscrição real foi criada no Zoom |
+| M1 | Sessão de kickoff como evento da agenda, permissão `kickoff_impulsao.manage`, seção "Kickoffs Impulsão", filtro na agenda | **Na `main`** (commit `d5ff87d`). Migration `001` aplicada em 12/11/2026; empresa organizadora criada |
+| M2 | Reservas das empresas pela equipe (capacidade, kickoff único por empresa, comparecimento e conclusão manuais, reagendamento por ausência, remanejar, cancelar, histórico) e regras para mexer em sessão com reservas | **Na `main`** (commit `11f846c`). Migrations `003` e `004` aplicadas em 12/11/2026 (seção "Reservas (M2)") |
+| M3 | Convite por empresa e página pública `/impulsao/agendar/<código>` | **Na `main`** (commits `747d895` e `9b11fd0`, este com a antecedência mínima de 15 min). Migration `005` aplicada em 12/11/2026 (seção "Convites e agendamento público (M3)") |
+| M4 | Zoom E1: sala recorrente do Impulsão (cliente OAuth, validação, ativação e troca da sala) | **Na `main`** (commit `47a974b`). Migration `006` aplicada em 13/11/2026. **Sala exclusiva ativada em 16/11/2026** |
+| M5 | Zoom E2: inscrição do participante na sala, acesso individual por empresa, `/impulsao/reuniao/<código>`; atalho da equipe para entrar como anfitrião | **Na `main`** (commits `747d895` e `543335b`). Migration `007` aplicada em 13/11/2026. **Primeiras inscrições reais criadas no teste de 16/11/2026** |
+| E3 | Presença pelos relatórios do Zoom (botão "Sincronizar presença do Zoom") | **Na `main`** (commit `6f7a787`). **Migration `008` aplicada** (manual, sem data registrada; confirmada por leitura em 23/12/2026). A sincronização nunca foi usada |
 | M6 | Corte do Legacy CS | Pendente |
-| M7 | Manual completo e presença automática pelo Zoom (E3) | Pendente |
+| M7 | Manual completo | Pendente |
 
-Numeração ajustada em 12/11/2026: as reservas, antes previstas para a M3, viraram a M2, junto com as regras de edição de sessão com reservas.
+Numeração ajustada em 12/11/2026: as reservas, antes previstas para a M3, viraram a M2, junto com as regras de edição de sessão com reservas. A presença automática pelo Zoom, antes prevista para a M7, saiu como E3.
+
+**Operação real: ainda não começou.** Em 16/11/2026 houve um teste de ponta a ponta em produção, todo desfeito no mesmo dia (seção "Situação em produção"). Nenhuma empresa tem kickoff marcado.
+
+## Situação em produção (conferida por leitura em 23/12/2026)
+
+Conferência só de leitura no banco de produção; nada foi alterado.
+
+| Objeto | Situação |
+|---|---|
+| Migrations | `001` e `002` no histórico automático; `003` a `008` aplicadas à mão pelo SQL Editor (sem linha em `supabase_migrations.schema_migrations`). As tabelas da `008` (`agenda_kickoff_zoom_execucoes`, `agenda_kickoff_zoom_presencas`) existem |
+| Permissão | 2 perfis com `kickoff_impulsao.manage` gravada (os admins do Meet gerenciam kickoffs mesmo sem ela) |
+| Sala Zoom | 1 sala, ativa, verificada e aprovada; ativada em 16/11/2026 às 14:19 UTC |
+| Sessões | 13 sessões criadas em 16/11/2026: uma avulsa (16/11) e uma série semanal às terças, 14h30 (horário de Brasília), de 17/11/2026 a 02/02/2027. **Todas canceladas** (última alteração em 16/11/2026, 17:42 UTC). Nenhuma sessão futura ativa |
+| Reservas | 3, todas feitas pelo link do convite e **todas canceladas** em 16/11/2026 |
+| Convites | 2, gerados em 16/11/2026 e **revogados** no mesmo dia. Nenhum convite em vigor |
+| Inscrições Zoom | 2, em estado `pronta`, criadas em 16/11/2026. O link individual de uma delas foi entregue 2 vezes (entrada pela página `/impulsao/reuniao/<código>`). Como as reservas foram canceladas, o Meet não entrega mais esses links, mas as inscrições continuam existindo no Zoom (veja "Limitações do Meeting ID compartilhado") |
+| Presença pelo Zoom (E3) | 0 execuções associadas e 0 evidências: a sincronização nunca rodou |
+
+**O que o teste de 16/11 mostrou:** criar sessão e série na agenda, gerar convite, agendar pelo link público, inscrever no Zoom e entrar pela página de entrada funcionaram com o Zoom real. O `registrant_id` do relatório do Zoom foi conferido com dados reais nesse dia (seção "Zoom E3").
+
+**Não confirmado:** as variáveis do servidor de produção (`MEET_KICKOFF_TENANT_ID`, `KICKOFF_PUBLIC_BASE_URL`, `KICKOFF_ORIGEM_SECRET`, `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET`). O app local também grava no banco de produção, então o teste de 16/11 não prova que o servidor está configurado. Conferir no EasyPanel antes de operar.
 
 ## O que é o kickoff Impulsão
 
@@ -101,6 +123,8 @@ Sem a variável, só a criação de kickoff é recusada, com mensagem clara. O r
 |---|---|
 | Local (`.env` da máquina de desenvolvimento) | Definida |
 | Servidor de produção | **Não definida** (depende de autorização e de deploy) |
+
+**Atualização (23/12/2026):** o código está publicado na `main` e sessões foram criadas no banco de produção em 16/11/2026. Mas o app local também grava nesse banco, então isso não prova que a variável está no servidor. **A configuração do servidor de produção não foi conferida.**
 
 **Validação local (12/11/2026),** sem criar sessões:
 
@@ -217,7 +241,7 @@ Código: `lib/kickoff/` (regras, servidor, evento, reservas), `app/api/agenda/ev
 
 ## Reservas (M2)
 
-**Estado: código local, sem commit. As migrations `003` e `004` foram aplicadas em produção em 12/11/2026** (ver "Migrations aplicadas"). Até o código ser publicado e a organizadora configurada no servidor (Instalação, passo 4), ninguém usa as reservas. Nenhuma sessão nem reserva existe.
+**Estado (23/12/2026): código na `main`. As migrations `003` e `004` foram aplicadas em produção em 12/11/2026** (ver "Migrations aplicadas"). Até agora só houve o teste de 16/11/2026 (3 reservas, todas canceladas; seção "Situação em produção"). *Texto original de 12/11/2026: código local, sem commit; nenhuma sessão nem reserva existia.*
 
 As regras vêm do Legacy CS ([guia técnico](referencia-cs/kickoff-cs-guia-tecnico.md), seções 2 e 3), adaptadas à agenda do Meet: a sessão é a reunião da agenda; a empresa é `client_tenants.id`; data, hora, anfitrião e estado vêm da reunião e não são copiados.
 
@@ -459,7 +483,7 @@ Ordem de aplicação: `003`, depois `004` (ambas aplicadas; seção acima). Para
 
 ## Convites e agendamento público (M3)
 
-**Estado: código local, sem commit. A migration `005` foi aplicada em produção em 12/11/2026, manualmente pelo SQL Editor** (seção "Migration 005 aplicada"). Nenhum convite existe. Até o código ser publicado com `KICKOFF_PUBLIC_BASE_URL` e `KICKOFF_ORIGEM_SECRET` (Instalação, passo 9), ninguém usa os convites. Num ambiente sem a `005`, a seção mostra "Os convites dependem da migration 005" e o link público responde com aviso genérico. Nada de Zoom nesta etapa.
+**Estado (23/12/2026): código na `main`. A migration `005` foi aplicada em produção em 12/11/2026, manualmente pelo SQL Editor** (seção "Migration 005 aplicada"). No teste de 16/11/2026 foram gerados 2 convites, os dois revogados no mesmo dia; nenhum está em vigor. O uso pelo servidor de produção depende de `KICKOFF_PUBLIC_BASE_URL` e `KICKOFF_ORIGEM_SECRET` (Instalação, passo 9), ainda não conferidas lá. Num ambiente sem a `005`, a seção mostra "Os convites dependem da migration 005" e o link público responde com aviso genérico. Nada de Zoom nesta etapa.
 
 Baseado no Legacy CS ([guia técnico](referencia-cs/kickoff-cs-guia-tecnico.md), seções 4 e 5): o calendário Mês/Semana/Dia, o formulário em duas etapas e os textos foram portados. O que mudou: a empresa é `client_tenants.id`; o visitante nunca fala com o banco (a rota do Meet fala, com `service_role`); o convite expira; a página não mostra CNPJ nem sugere contatos da empresa.
 
@@ -615,7 +639,7 @@ Aplicada **manualmente pelo SQL Editor do Supabase**, pelo responsável pelo pro
 
 ## Zoom E1: sala dos kickoffs
 
-**Estado: código local, sem commit. A migration `006` foi aplicada em produção em 13/11/2026, manualmente pelo SQL Editor** (seção "Migration 006 aplicada"). Nenhuma sala foi cadastrada e nenhuma chamada real ao Zoom foi feita; os testes usam um Zoom simulado.
+**Estado (23/12/2026): código na `main`. A migration `006` foi aplicada em produção em 13/11/2026, manualmente pelo SQL Editor** (seção "Migration 006 aplicada"). **A sala exclusiva do Impulsão foi verificada e ativada em 16/11/2026 às 14:19 UTC** e continua ativa. *Texto original de 13/11/2026: nenhuma sala cadastrada; os testes usam um Zoom simulado.*
 
 Baseado no Legacy CS ([guia técnico](referencia-cs/kickoff-cs-guia-tecnico.md), seção 6 e Apêndices A e B; [handoff](referencia-cs/kickoff-cs-para-meet-handoff.md), seção 5.5) e nas regras do Legacy Plan para inscrição (`checkMeetingConfig`).
 
@@ -764,11 +788,11 @@ Feita com autorização, no ambiente local, com o cliente da E1 e as credenciais
 - **A sala de teste continua em uso:** tem ocorrências semanais marcadas até 21/12/2026. Nunca usar no Impulsão.
 - **Duração:** o Zoom não devolve `duration` no nível da reunião para o tipo 8, então o resumo guarda `duracaoMin` nulo. Não afeta a aprovação.
 
-Os escopos da E2 estão concedidos, mas **nunca foram exercitados**: nenhuma chamada de inscrição (nem de leitura) foi feita ao Zoom real.
+Os escopos da E2 estão concedidos, mas **nunca foram exercitados**: nenhuma chamada de inscrição (nem de leitura) foi feita ao Zoom real. *(Atualização: foram exercitados no teste de 16/11/2026, com 2 inscrições reais criadas; seção "Situação em produção".)*
 
 ## Zoom E2: acesso individual
 
-**Estado: código local, sem commit. A migration `007` foi aplicada em produção em 13/11/2026, manualmente pelo SQL Editor** (seção "Migration 007 aplicada"). Nenhuma inscrição real foi criada: os testes usam um Zoom simulado, e as tabelas estão vazias. Até o código ser publicado, com uma sala ativa e as variáveis do Zoom no servidor, ninguém usa o acesso. Num ambiente sem a `007`, tudo o que existia continua funcionando: a página da empresa mostra a reserva como na M3 e o painel avisa "Acesso Zoom pendente".
+**Estado (23/12/2026): código na `main`. A migration `007` foi aplicada em produção em 13/11/2026, manualmente pelo SQL Editor** (seção "Migration 007 aplicada"). No teste de 16/11/2026 foram criadas as 2 primeiras inscrições reais no Zoom (estado `pronta`), e o link de uma delas foi entregue pela página de entrada. As reservas do teste foram canceladas, então o Meet não entrega mais esses links. Num ambiente sem a `007`, tudo o que existia continua funcionando: a página da empresa mostra a reserva como na M3 e o painel avisa "Acesso Zoom pendente".
 
 Baseado no Legacy CS ([guia técnico](referencia-cs/kickoff-cs-guia-tecnico.md), seção 7 e Apêndices C e D), que por sua vez reaproveita as regras do Legacy Plan para o código da empresa e o nome no Zoom.
 
@@ -1047,14 +1071,14 @@ Código: `lib/zoom/api.ts` (cliente, com as três operações de inscrição), `
 
 ### Antes de usar de verdade
 
-1. **Feito em 13/11/2026:** `007` aplicada e conferida por leitura. Os passos 2 a 4 não foram feitos.
-2. Criar a sala exclusiva do Impulsão no Zoom, verificar e ativar (E1).
-3. Definir as três variáveis do Zoom no servidor.
-4. **Primeira inscrição real:** fazer com uma reserva de teste controlada, porque os escopos de escrita nunca foram exercitados e o comportamento do Zoom ao inscrever um e-mail já inscrito foi tirado da documentação e do CS, não de um teste real aqui.
+1. **Feito em 13/11/2026:** `007` aplicada e conferida por leitura.
+2. **Feito em 16/11/2026:** sala exclusiva do Impulsão criada no Zoom, verificada e ativada (E1).
+3. **Não conferido no servidor:** as três variáveis do Zoom. O teste de 16/11 pode ter usado o app local, que grava no mesmo banco.
+4. **Feito em 16/11/2026:** primeira inscrição real, com reservas de teste controladas (depois canceladas). O caso de inscrever um e-mail já inscrito no Zoom continua tirado da documentação e do CS.
 
 ## Zoom E3: presença pelo Zoom
 
-**Status:** implementada localmente (branch `feat/kickoff-e3`), sem commit. Migration `008` **não aplicada**.
+**Status (23/12/2026):** código na `main` (commit `6f7a787`, vindo da branch `feat/kickoff-e3`). Migration `008` **aplicada** manualmente pelo SQL Editor: a data não ficou registrada e não há linha no histórico automático; a existência das tabelas foi confirmada por leitura em 23/12/2026. A sincronização nunca foi usada (0 execuções e 0 evidências gravadas).
 
 A equipe clica **"Sincronizar presença do Zoom"** no cartão da sessão (seção Kickoffs Impulsão), depois que a sessão começa. Não há rotina automática. O Zoom é só lido; nada é criado nem alterado.
 
@@ -1122,8 +1146,8 @@ Código: `lib/zoom/api.ts` (leituras de relatório), `lib/kickoff/zoomPresenca.t
    - O cabeçalho do arquivo ainda diz "NÃO APLICADA": o texto foi mantido como estava, porque é o conteúdo exato que foi aplicado.
 2. **Feito em 12/11/2026:** empresa "Customer Success" criada (`f7249ca9-78cb-49f7-9621-e81f871527a3`), pelo [procedimento-customer-success.md](procedimento-customer-success.md). Conferências na seção "Empresa organizadora".
 3. **Feito em 12/11/2026:** `integracoes/kickoff/002_comunidade_ponte_sem_kickoff.sql` aplicada. A `comunidade_ponte` não manda mais as sessões de kickoff ao Hub (seção acima).
-4. **Parcial:** `MEET_KICKOFF_TENANT_ID` definida só no ambiente local. **Pendente no servidor de produção** (seção "Configuração").
-5. **Pendente:** conceder a permissão a quem vai operar. O responsável por Customer Success já foi identificado no Meet (perfil da equipe, ainda sem a permissão). Até 12/11/2026, nenhum perfil tem `kickoff_impulsao.manage`; os admins do Meet já gerenciam kickoffs por serem admins.
+4. **A conferir:** `MEET_KICKOFF_TENANT_ID` definida no ambiente local em 12/11/2026. **No servidor de produção não foi conferida** (seção "Configuração").
+5. **Feito (data não registrada):** em 23/12/2026, 2 perfis têm `kickoff_impulsao.manage`. Conferir se são as pessoas certas de Customer Success. Os admins do Meet gerenciam kickoffs por serem admins.
 
 6. **Feito em 12/11/2026:** `integracoes/kickoff/003_kickoff_reservas.sql` aplicada pelo SQL Editor (sem registro em `schema_migrations`; conferências em "Migrations aplicadas").
 7. **Feito em 12/11/2026:** `integracoes/kickoff/004_kickoff_reuniao_protegida.sql` aplicada pelo SQL Editor, com autorização específica para o gatilho em `public.meetings` (mesmas observações).
@@ -1138,9 +1162,10 @@ Código: `lib/zoom/api.ts` (leituras de relatório), `lib/kickoff/zoomPresenca.t
 12. **Antes de publicar a E1:** definir `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID` e `ZOOM_CLIENT_SECRET` no servidor (mesmos valores do app do Plan); criar a sala exclusiva do Impulsão no Zoom; com autorização, verificar e ativar na seção. Em 13/11/2026 as três variáveis foram definidas **só no ambiente local**, para a validação de leitura (seção "Conexão real com o Zoom").
 13. **Feito em 13/11/2026:** `integracoes/kickoff/007_kickoff_zoom_inscricoes.sql` aplicada pelo SQL Editor (sem registro no histórico automático de migrations; conferências em "Migration 007 aplicada").
 14. **Antes de publicar a E2:** os passos 9 e 12 (os endereços da reunião usam `KICKOFF_PUBLIC_BASE_URL`, e as rotas públicas usam `KICKOFF_ORIGEM_SECRET`); uma sala ativa; e a primeira inscrição real feita com uma reserva de teste controlada (seção "Antes de usar de verdade").
-15. **Pendente (E3):** aplicar `integracoes/kickoff/008_kickoff_zoom_presenca.sql` pelo SQL Editor, com autorização. É aditiva; sem ela, o botão "Sincronizar presença do Zoom" responde que a presença pelo Zoom ainda não foi instalada (503) e nada mais muda.
+15. **Feito (data não registrada):** `integracoes/kickoff/008_kickoff_zoom_presenca.sql` aplicada pelo SQL Editor, sem registro no histórico automático. Tabelas confirmadas por leitura em 23/12/2026.
+16. **Feito em 16/11/2026:** teste de ponta a ponta em produção (sessão avulsa e série, convite, agendamento público, inscrição Zoom e entrada), todo desfeito no mesmo dia (seção "Situação em produção").
 
-Enquanto o passo 4 não for feito no servidor, nenhuma sessão de kickoff pode ser criada em produção: a criação é recusada, com mensagem clara. Até 12/11/2026, nenhuma sessão, reserva ou convite foi criado. O código da M2 e da M3 também ainda não foi publicado (sem commit).
+Se o passo 4 não estiver feito no servidor, a criação de sessão de kickoff é recusada lá, com mensagem clara. O código de todas as etapas (M1 a E3) está publicado na `main` desde 16/11/2026. Até 23/12/2026, as únicas sessões, reservas e convites são os do teste de 16/11, todos cancelados ou revogados.
 
 ## Testes
 
