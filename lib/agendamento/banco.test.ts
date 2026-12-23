@@ -188,6 +188,9 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(BASE_DO_PLAN);
   await db.exec('alter table public.users add column avatar_url text, add column email text');
+  await db.exec(
+    'alter table public.client_tenants add column executor_id uuid, add column executor_financeiro_id uuid',
+  );
   await db.exec(sqlDoRepo('integracoes/agenda/001_agenda.sql'));
   await db.exec(sqlDoRepo('integracoes/agenda/003_agenda_cliente.sql'));
   await db.exec(sqlDoRepo('integracoes/kickoff/001_kickoff_m1.sql'));
@@ -818,5 +821,75 @@ describe('leitura pelo Plan (agendamentos_das_empresas)', () => {
       ),
     ).rejects.toMatchObject({ code: '42501' });
     expect(await doPlan(EXECUTOR_PLAN, [CLIENTE_EMPRESA], 'nao_existe')).toEqual([]);
+  });
+});
+
+describe('painel da equipe (agenda_agendamento_painel)', () => {
+  type LinhaPainel = {
+    tenant_id: string;
+    empresa: string;
+    da_carteira: boolean;
+    situacao: string;
+    reserva_id: string | null;
+    reserva_ativa: boolean | null;
+    pelo_link: boolean | null;
+    participante_email: string | null;
+    link: string | null;
+    reuniao_id: string | null;
+  };
+  const painel = async (incluir: string[] | null = null) =>
+    (
+      await db.query<LinhaPainel>('select * from public.agenda_agendamento_painel($1, $2)', [
+        TIPO,
+        incluir,
+      ])
+    ).rows;
+
+  it('traz a carteira de quem conduz, quem já tem link ou agendamento e as empresas pedidas', async () => {
+    const carteira = await novaEmpresa('Da carteira');
+    await db.query('update public.client_tenants set executor_financeiro_id = $1 where id = $2', [
+      HOST,
+      carteira,
+    ]);
+    const avulsa = await novaEmpresa('Avulsa');
+    const marcada = await empresaAgendada();
+    const linhas = await painel([avulsa]);
+    const por = Object.fromEntries(linhas.map((l) => [l.tenant_id, l]));
+    expect(por[carteira]).toMatchObject({ da_carteira: true, situacao: 'sem_link', link: null });
+    expect(por[avulsa]).toMatchObject({ da_carteira: false, situacao: 'sem_link' });
+    expect(por[marcada.tenant]).toMatchObject({
+      situacao: 'agendado',
+      reserva_id: marcada.reserva,
+      reserva_ativa: true,
+      pelo_link: true,
+      participante_email: 'maria@cliente.com.br',
+      link: marcada.link,
+      reuniao_id: marcada.meeting,
+    });
+    // Empresa fora da carteira e sem nada no tipo não aparece se não for pedida.
+    expect(por[CLIENTE_EMPRESA]?.situacao ?? 'link_enviado').toBe('link_enviado');
+  });
+
+  it('cancelada pela equipe aparece como cancelado; tipo que não existe é erro', async () => {
+    const a = await empresaAgendada();
+    await db.query("select public.agenda_agendamento_cancelar($1, 'Cliente pediu', $2)", [
+      a.reserva,
+      HOST,
+    ]);
+    const l = (await painel()).find((x) => x.tenant_id === a.tenant)!;
+    expect(l).toMatchObject({ situacao: 'cancelado', reserva_ativa: false });
+    const e = await falha('select * from public.agenda_agendamento_painel(gen_random_uuid())');
+    expect(e.code).toBe('P0002');
+  });
+
+  it('fechado para anon e authenticated', async () => {
+    await db.exec('set role authenticated');
+    try {
+      expect((await falha('select * from public.agenda_agendamento_painel($1)', [TIPO])).code).toBe(
+        '42501',
+      );
+    } finally {
+      await db.exec('reset role');
+    }
   });
 });

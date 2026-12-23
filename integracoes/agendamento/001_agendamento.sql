@@ -24,7 +24,8 @@
 --          falhar, agenda_agendamento_reserva_falhou cancela a reserva;
 --   - a SITUAÇÃO vem da reunião ligada, sem cópia: mover, cancelar ou marcar
 --     no-show na agenda já muda o que o Plan vê;
---   - o Plan lê pela função agendamentos_das_empresas (usuário logado).
+--   - o Plan lê pela função agendamentos_das_empresas (usuário logado); a seção
+--     da equipe no Meet, por agenda_agendamento_painel (servidor).
 --
 -- O visitante nunca fala com o banco: as rotas públicas (servidor, service_role)
 -- chamam estas funções e repassam a origem (hash do IP). Nada de tabela é
@@ -1032,6 +1033,98 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
+-- 7b. Painel da equipe (só servidor; quem pode ver é conferido no Meet)
+-- ---------------------------------------------------------------------------
+
+-- Empresas de um tipo, para a seção da equipe: a carteira de quem conduz
+-- (executor ou executor financeiro), as que já têm link ou agendamento no tipo e
+-- as pedidas em p_incluir. Mesma situação da função do Plan, com os dados do
+-- participante e do link.
+create or replace function public.agenda_agendamento_painel(p_tipo_id uuid, p_incluir uuid[] default null)
+returns table (
+  tenant_id uuid,
+  empresa text,
+  da_carteira boolean,
+  situacao text,
+  inicio timestamptz,
+  fim timestamptz,
+  reuniao_id uuid,
+  reserva_id uuid,
+  reserva_ativa boolean,
+  pelo_link boolean,
+  participante_nome text,
+  participante_email text,
+  participante_telefone text,
+  link text,
+  link_expira_em timestamptz,
+  atualizado_em timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_tipo public.agenda_agendamento_tipos%rowtype;
+begin
+  select * into v_tipo from public.agenda_agendamento_tipos t where t.id = p_tipo_id;
+  if v_tipo.id is null then
+    raise exception 'Tipo de agendamento não encontrado.' using errcode = 'P0002';
+  end if;
+  if cardinality(coalesce(p_incluir, '{}')) > 200 then
+    raise exception 'Peça no máximo 200 empresas por vez.' using errcode = '22023';
+  end if;
+
+  return query
+  with carteira as (
+    select c.id from public.client_tenants c
+     where c.executor_id = v_tipo.host_id or c.executor_financeiro_id = v_tipo.host_id
+  ),
+  alvo as (
+    select id from carteira
+    union select r.tenant_id from public.agenda_agendamento_reservas r where r.tipo_id = v_tipo.id
+    union select cv.tenant_id from public.agenda_agendamento_convites cv where cv.tipo_id = v_tipo.id and cv.revogado_em is null
+    union select a.id from unnest(coalesce(p_incluir, '{}')) as a(id)
+  ),
+  ultima as (
+    select distinct on (r.tenant_id) r.*
+      from public.agenda_agendamento_reservas r
+     where r.tipo_id = v_tipo.id and r.tenant_id in (select id from alvo)
+     order by r.tenant_id, r.criado_em desc, r.id desc
+  ),
+  convite as (
+    select cv.tenant_id, cv.link, cv.criado_em, cv.expira_em
+      from public.agenda_agendamento_convites cv
+     where cv.tipo_id = v_tipo.id and cv.revogado_em is null and cv.tenant_id in (select id from alvo)
+  )
+  select c.id,
+         coalesce(nullif(btrim(c.name), ''), 'Empresa'),
+         c.id in (select id from carteira),
+         case when u.id is not null then public._agenda_agendamento_situacao(u.id)
+              when cv.tenant_id is not null and cv.expira_em > now() then 'link_enviado'
+              else 'sem_link' end,
+         case when u.id is not null then coalesce(m.scheduled_start_at, u.inicio) end,
+         case when u.id is not null then coalesce(m.scheduled_end_at, m.scheduled_start_at + interval '1 hour', u.fim) end,
+         m.id,
+         u.id,
+         u.status = 'ativa',
+         u.convite_id is not null,
+         u.participante_nome,
+         u.participante_email,
+         u.participante_telefone,
+         cv.link,
+         cv.expira_em,
+         greatest(u.atualizado_em, cv.criado_em)
+    from public.client_tenants c
+    left join ultima u on u.tenant_id = c.id
+    left join public.meetings m on m.id = u.meeting_id
+    left join convite cv on cv.tenant_id = c.id
+   where c.id in (select id from alvo)
+   order by coalesce(m.scheduled_start_at, u.inicio) nulls last, c.name;
+end $$;
+
+-- ---------------------------------------------------------------------------
 -- 8. Permissões das funções
 -- ---------------------------------------------------------------------------
 do $$
@@ -1065,7 +1158,8 @@ begin
     'public._agenda_agendamento_convite_json(public.agenda_agendamento_convites, boolean)',
     'public.agenda_agendamento_convite_gerar(uuid, uuid, text, uuid)',
     'public.agenda_agendamento_convite_reemitir(uuid, uuid, text, text, uuid)',
-    'public.agenda_agendamento_convite_revogar(uuid, uuid, text, uuid)'
+    'public.agenda_agendamento_convite_revogar(uuid, uuid, text, uuid)',
+    'public.agenda_agendamento_painel(uuid, uuid[])'
   ] loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);

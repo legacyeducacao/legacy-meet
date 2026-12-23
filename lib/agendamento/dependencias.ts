@@ -6,6 +6,7 @@
 import { contextoExecutor } from '@/lib/agenda/servidor';
 import { criarReunioes } from '@/lib/meetingsCore';
 import { createAdminSupabase } from '@/lib/supabase/admin';
+import { cancelarReuniaoNaAgenda } from './equipe';
 import type { Dependencias } from './servidor';
 
 export function dependenciasPadrao(): Dependencias {
@@ -34,13 +35,8 @@ export function dependenciasPadrao(): Dependencias {
       }));
     },
     criarReunioes,
-    cancelarReuniao: async (meetingId) => {
-      const { error } = await admin
-        .from('meetings')
-        .update({ status: 'canceled' })
-        .eq('id', meetingId);
-      if (error) throw new Error(error.message);
-    },
+    // Mesmo caminho da agenda (registro do cancelamento e evento do Google apagado).
+    cancelarReuniao: (meetingId) => cancelarReuniaoNaAgenda(meetingId, null, 'legacy'),
     agora: () => new Date(),
   };
 }

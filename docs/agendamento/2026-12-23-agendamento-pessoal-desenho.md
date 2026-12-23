@@ -224,3 +224,29 @@ O que mudou em relação ao desenho:
   - [app/api/agendar/route.test.ts](../../app/api/agendar/route.test.ts) (5);
   - middleware ([lib/kickoff/middlewarePublico.test.ts](../../lib/kickoff/middlewarePublico.test.ts), 2 novos).
 - **Não verificado:** a página não foi aberta no navegador. O app local fala com o banco de produção, onde a migration ainda não existe, então a página só mostraria o erro.
+
+### Fase 3 (23/12/2026): seção da equipe
+
+- **Seção:** `/agenda/agendamentos` ([components/agendamento/equipe/AgendamentosEquipe.tsx](../../components/agendamento/equipe/AgendamentosEquipe.tsx)), com entrada por um ícone no alto da agenda.
+  - Quem vê: admin, quem tem a permissão "Agendamentos" (tela de usuários) e quem conduz algum tipo. Para os outros, a seção não existe.
+- **Empresas do tipo:**
+  - quem aparece: a carteira de quem conduz (executor ou executor financeiro), as que já têm link ou agendamento no tipo e as buscadas na hora;
+  - o que mostra de cada uma: situação, data da reunião e participante;
+  - filtros por situação e por nome.
+- **Ações:**
+  - gerar o link, que já é copiado;
+  - trocar e desligar o link;
+  - cancelar a reunião, pelo mesmo caminho da agenda (registro do cancelamento e evento do Google apagado). Pelo mesmo link, a empresa pode marcar de novo.
+- **Configuração do tipo:**
+  - quem a seção deixa mudar: duração, passo, antecedência, horizonte, faixa, título, gravar, transcrever, onboarding, validade do link e ligado/desligado;
+  - só o admin troca quem conduz e o "uma vez por empresa", e só o admin cria tipo.
+- **Banco:** função nova `agenda_agendamento_painel(tipo, incluir)`, só do servidor, na mesma migration.
+- **Permissão:** `agendamento.manage` entra na tela de usuários (coluna "Agendamentos"). Até a migration ser aplicada, o banco recusa ligar esse interruptor.
+- **Rotas:**
+  - `GET/POST /api/agenda/agendamentos`;
+  - `POST/PATCH /api/agenda/agendamentos/tipos`;
+  - `GET /api/agenda/agendamentos/empresas`.
+- **Testes:**
+  - [lib/agendamento/equipeRegras.test.ts](../../lib/agendamento/equipeRegras.test.ts) (8);
+  - [app/api/agenda/agendamentos/route.test.ts](../../app/api/agenda/agendamentos/route.test.ts) (7);
+  - painel no banco ([lib/agendamento/banco.test.ts](../../lib/agendamento/banco.test.ts), 3 novos).

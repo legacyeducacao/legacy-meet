@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 // @ts-ignore
 import { tinykeys } from 'tinykeys';
 import Link from 'next/link';
-import { BarChart3, ChevronLeft, ChevronRight, Keyboard, Loader2, Menu, Plus, Rocket, Search, Settings } from 'lucide-react';
+import { BarChart3, CalendarCheck, ChevronLeft, ChevronRight, Keyboard, Loader2, Menu, Plus, Rocket, Search, Settings } from 'lucide-react';
 import { toast } from '@/components/ui/custom-toast';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -50,6 +50,8 @@ export interface MeAgenda {
   podeExecutoria?: boolean;
   /** podeGerenciarKickoff(user), calculado no servidor (mesma regra da API). */
   podeKickoff: boolean;
+  /** Gere algum agendamento pelo link (seção /agenda/agendamentos). */
+  podeAgendamentos?: boolean;
   /** Comercial: SDR escolhe o Closer responsável ao agendar. */
   funcaoComercial?: 'sdr' | 'closer' | null;
 }
@@ -751,6 +753,20 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Kickoffs Impulsão</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
+        {me.podeAgendamentos && (
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button asChild variant="ghost" size="icon" aria-label="Agendamentos pelo link">
+                  <Link href="/agenda/agendamentos">
+                    <CalendarCheck className="h-5 w-5" />
+                  </Link>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Agendamentos pelo link</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         )}

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { canSeeComercial, canSeeExecutoria, getCurrentUser, podeGerenciarKickoff } from '@/lib/auth';
 import { AppShell } from '@/components/AppShell';
 import { AgendaNova } from '@/components/agenda-nova/AgendaNova';
+import { podeVerAgendamentos } from '@/lib/agendamento/rota';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,7 @@ export default async function Page() {
           podeComercial: canSeeComercial(user),
           podeExecutoria: canSeeExecutoria(user),
           podeKickoff: podeGerenciarKickoff(user),
+          podeAgendamentos: await podeVerAgendamentos(user),
           funcaoComercial: user.funcaoComercial ?? null,
         }}
       />

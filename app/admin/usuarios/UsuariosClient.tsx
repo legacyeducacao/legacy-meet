@@ -69,6 +69,8 @@ type UserRow = {
   funcaoComercial?: Funcao | null;
   /** Permissão "Ver todas as gravações" (sem ser admin). */
   verTodasGravacoes?: boolean;
+  /** Permissão "Gerenciar agendamentos pelo link". */
+  agendamentos?: boolean;
   /** Time escolhido no Meet (null = automático). */
   timeExecutoria?: EscolhaTime;
   /** Time que o automático dá (executor financeiro no Plan, executor, ou nenhum). */
@@ -164,6 +166,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
         kickoffImpulsao?: boolean;
         funcaoComercial?: Funcao | null;
         verTodasGravacoes?: boolean;
+        agendamentos?: boolean;
         timeExecutoria?: EscolhaTime;
       },
     ) => {
@@ -180,6 +183,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
             ...(typeof mudancas.kickoffImpulsao === 'boolean' ? { kickoffImpulsao: mudancas.kickoffImpulsao } : {}),
             ...('funcaoComercial' in mudancas ? { funcaoComercial: mudancas.funcaoComercial } : {}),
             ...(typeof mudancas.verTodasGravacoes === 'boolean' ? { verTodasGravacoes: mudancas.verTodasGravacoes } : {}),
+            ...(typeof mudancas.agendamentos === 'boolean' ? { agendamentos: mudancas.agendamentos } : {}),
             ...('timeExecutoria' in mudancas ? { timeExecutoria: mudancas.timeExecutoria } : {}),
           }),
         });
@@ -406,13 +410,14 @@ export default function UsuariosClient({ meId }: { meId: string }) {
                       <TableHead title="Time na Executoria, usado no NPS por time. Automático: executor financeiro do Plan vai para Financeira; os demais executores, para Gestão">Time</TableHead>
                       <TableHead title="Gerenciar os kickoffs do Impulsão (admin já tem)">Kickoffs</TableHead>
                       <TableHead title="Vê as gravações de todos os setores, como um admin (admin já tem)">Todas gravações</TableHead>
+                      <TableHead title="Gera e troca os links de agendamento das empresas e cancela agendamentos (admin e quem conduz o agendamento já podem)">Agendamentos</TableHead>
                       <TableHead className="w-10"><span className="sr-only">Remover</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {visiveis.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
+                        <TableCell colSpan={10} className="py-6 text-center text-sm text-muted-foreground">
                           Nenhum usuário com esse filtro.
                         </TableCell>
                       </TableRow>
@@ -512,6 +517,15 @@ export default function UsuariosClient({ meId }: { meId: string }) {
                             checked={u.isAdmin || !!u.verTodasGravacoes}
                             disabled={saving[u.id] || u.isAdmin}
                             onCheckedChange={(checked) => patchUser(u, { verTodasGravacoes: checked })}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Switch
+                            aria-label={`Gerenciar agendamentos: ${u.name ?? u.email}`}
+                            title={u.isAdmin ? 'Admin já gerencia' : 'Gerenciar agendamentos pelo link'}
+                            checked={u.isAdmin || !!u.agendamentos}
+                            disabled={saving[u.id] || u.isAdmin}
+                            onCheckedChange={(checked) => patchUser(u, { agendamentos: checked })}
                           />
                         </TableCell>
                         <TableCell>
