@@ -35,8 +35,15 @@ export interface ReservaPendente {
   fim: Date;
 }
 
-/** Teto de horários devolvidos de uma vez (30 dias com passo de 30 min cabem). */
-export const LIMITE_HORARIOS = 800;
+/**
+ * Teto de horários do motor: todos os inícios possíveis na janela do tipo (um a
+ * cada passo, do começo ao fim do horizonte). Um teto fixo cortaria em silêncio
+ * os últimos dias de um horizonte longo ou de um passo curto.
+ */
+export function limiteDeHorarios(regras: RegrasDoTipo): number {
+  const minutos = regras.horizonteDias * 24 * 60 + regras.duracaoMin;
+  return Math.ceil(minutos / Math.max(regras.passoMin, 1)) + 1;
+}
 
 /** Expediente recortado pela faixa do tipo (hora local, "HH:MM"). */
 export function expedienteNaFaixa(
@@ -91,7 +98,7 @@ export function horariosDoLink(
   const ateFim = new Date(ate.getTime() + regras.duracaoMin * MIN_MS);
   return horariosLivres(contextoDoTipo(ctx, regras, pendentes), de, ateFim, regras.duracaoMin, {
     passoMin: regras.passoMin,
-    limite: LIMITE_HORARIOS,
+    limite: limiteDeHorarios(regras),
   }).filter((h) => h.getTime() <= ate.getTime());
 }
 

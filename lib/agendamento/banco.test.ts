@@ -799,6 +799,41 @@ describe('leitura pelo Plan (agendamentos_das_empresas)', () => {
     expect(por[marcada.tenant].atualizado_em).toBeTruthy();
   });
 
+  it('reserva que nunca virou reunião não aparece como agendada nem como cancelada', async () => {
+    // Criação da reunião falhou: a reserva caiu sozinha.
+    const falhou = await novaEmpresa();
+    const c1 = await gerar(falhou);
+    const r1 = await reservar(c1.codigo, horario(9, 19));
+    await db.query("select public.agenda_agendamento_reserva_falhou($1, 'Google fora do ar')", [
+      r1.reserva_id,
+    ]);
+    // Servidor caiu antes de criar a reunião: a reserva ficou parada há 20 minutos.
+    const parada = await novaEmpresa();
+    const c2 = await gerar(parada);
+    const r2 = await reservar(c2.codigo, horario(10, 19));
+    await db.query(
+      "update public.agenda_agendamento_reservas set criado_em = now() - interval '20 minutes' where id = $1",
+      [r2.reserva_id],
+    );
+
+    const por = Object.fromEntries(
+      (await doPlan(EXECUTOR_PLAN, [falhou, parada])).map((l) => [l.tenant_id, l]),
+    );
+    expect(por[falhou]).toMatchObject({ situacao: 'link_enviado', inicio: null, reuniao_id: null });
+    expect(por[parada]).toMatchObject({ situacao: 'link_enviado', inicio: null, reuniao_id: null });
+    const painel = (
+      await db.query<{ tenant_id: string; situacao: string }>(
+        'select tenant_id, situacao from public.agenda_agendamento_painel($1, $2)',
+        [TIPO, [falhou, parada]],
+      )
+    ).rows.filter((l) => l.tenant_id === falhou || l.tenant_id === parada);
+    expect(painel.map((l) => l.situacao)).toEqual(['link_enviado', 'link_enviado']);
+
+    // A página volta a oferecer horários, sem mostrar a reserva que não vingou.
+    const p = await abrir(c2.codigo);
+    expect(p).toMatchObject({ situacao: 'disponivel', reserva: null });
+  });
+
   it('cliente vê só a própria empresa, sem o link de agendamento', async () => {
     const outra = await empresaAgendada();
     const link = (await gerar(CLIENTE_EMPRESA)).link;

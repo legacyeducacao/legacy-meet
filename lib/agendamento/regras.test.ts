@@ -51,6 +51,17 @@ describe('horários do link', () => {
     expect(terca).toHaveLength(14);
   });
 
+  it('horizonte longo ou passo curto: oferecem até o último dia, sem corte', () => {
+    // 4/1/2027 + 180 dias = sábado, 3/7: a sexta, 2/7, é o último dia útil.
+    const longo = horariosDoLink(ctx(), { ...REGRAS, horizonteDias: 180 }, [], AGORA);
+    expect(doDia(longo, '2027-07-02')).toHaveLength(14);
+    const curto = horariosDoLink(ctx(), { ...REGRAS, horizonteDias: 180, passoMin: 5 }, [], AGORA);
+    expect(doDia(curto, '2027-07-02')).toHaveLength(79); // 9h30 a 16h, de 5 em 5 min
+    expect(
+      horarioOferecido(sp('2027-07-02T15:55'), ctx(), { ...REGRAS, horizonteDias: 180, passoMin: 5 }, [], AGORA),
+    ).toBe(true);
+  });
+
   it('respeitam o horizonte e pulam o fim de semana', () => {
     const hs = horariosDoLink(ctx(), { ...REGRAS, horizonteDias: 7 }, [], AGORA);
     expect(Math.max(...hs.map((h) => h.getTime()))).toBeLessThanOrEqual(

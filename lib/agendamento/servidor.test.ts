@@ -291,11 +291,32 @@ describe('reservar pelo link', () => {
         criar: null,
       },
     });
+    m.d.contexto = async () => {
+      throw new Error('repetição não confere de novo');
+    };
     expect(await reservarPeloLink(m.d, CODIGO, 'ip:a', corpo)).toMatchObject({
       status: 'ok',
       reserva: { inicio: '09:30' },
     });
     expect(m.criadas).toEqual([]);
+  });
+
+  it('página em "agendado" e outro horário: confere no motor mesmo assim', async () => {
+    // Domingo, 3h em São Paulo: alinhado ao passo e dentro da janela, fora do expediente.
+    const domingo = '2027-01-10T06:00:00.000Z';
+    const marcada = montar({
+      agenda_agendamento_publico_convite: pagina({ situacao: 'agendado', reserva: RESERVA_PUBLICA }),
+    });
+    expect(await reservarPeloLink(marcada.d, CODIGO, 'ip:a', { ...corpo, inicio: domingo })).toEqual(
+      { status: 'ja_agendado', reserva: expect.objectContaining({ inicio: '09:30' }) },
+    );
+    // A reserva caiu entre a leitura e o pedido (sem reserva para mostrar).
+    const caiu = montar({ agenda_agendamento_publico_convite: pagina({ situacao: 'agendado' }) });
+    expect(await reservarPeloLink(caiu.d, CODIGO, 'ip:a', { ...corpo, inicio: domingo })).toEqual({
+      status: 'horario_indisponivel',
+    });
+    for (const m of [marcada, caiu])
+      expect(m.chamadas.some((c) => c.fn === 'agenda_agendamento_publico_reservar')).toBe(false);
   });
 
   it('já realizado não chega ao banco de reservas; recusas e dados inválidos passam adiante', async () => {

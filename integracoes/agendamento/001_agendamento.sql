@@ -335,6 +335,9 @@ as $$
     when r.status = 'cancelada' then 'cancelado'
     -- Ligada e a reunião sumiu (apagada): não vale mais.
     when r.meeting_id is null and r.reuniao_ligada_em is not null then 'cancelado'
+    -- Sem reunião há mais de 15 minutos: a criação não terminou (servidor caiu).
+    -- Já não vale, mesmo antes da limpeza que roda na próxima reserva.
+    when r.meeting_id is null and r.status = 'ativa' and r.criado_em < now() - interval '15 minutes' then 'cancelado'
     when r.meeting_id is null then 'agendado'
     when m.status = 'canceled' then 'cancelado'
     when m.status = 'no_show' then 'faltou'
@@ -502,6 +505,12 @@ begin
 
   v_reserva := public._agenda_agendamento_reserva_ativa(v_t.id, v_tenant);
   v_sit := case when v_reserva is null then null else public._agenda_agendamento_situacao(v_reserva) end;
+  -- Reserva que nunca virou reunião (falha técnica) não aparece como anterior.
+  if v_sit = 'cancelado' and exists (select 1 from public.agenda_agendamento_reservas r
+                                      where r.id = v_reserva and r.reuniao_ligada_em is null) then
+    v_reserva := null;
+    v_sit := null;
+  end if;
   v_situacao := case
     when v_sit = 'agendado' then 'agendado'
     when v_sit = 'realizado' and v_t.uma_vez_por_empresa then 'realizado'
@@ -1002,6 +1011,9 @@ begin
     select distinct on (r.tenant_id) r.*
       from public.agenda_agendamento_reservas r
      where r.tipo_id = v_tipo.id and r.tenant_id in (select id from alvo)
+       -- A que nunca virou reunião (falha técnica) não conta: a empresa não cancelou nada.
+       and not (r.reuniao_ligada_em is null and (r.status = 'cancelada'
+                or (r.status = 'ativa' and r.criado_em < now() - interval '15 minutes')))
      order by r.tenant_id, r.criado_em desc, r.id desc
   ),
   convite as (
@@ -1091,6 +1103,9 @@ begin
     select distinct on (r.tenant_id) r.*
       from public.agenda_agendamento_reservas r
      where r.tipo_id = v_tipo.id and r.tenant_id in (select id from alvo)
+       -- A que nunca virou reunião (falha técnica) não conta: a empresa não cancelou nada.
+       and not (r.reuniao_ligada_em is null and (r.status = 'cancelada'
+                or (r.status = 'ativa' and r.criado_em < now() - interval '15 minutes')))
      order by r.tenant_id, r.criado_em desc, r.id desc
   ),
   convite as (

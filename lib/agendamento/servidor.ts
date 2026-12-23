@@ -217,8 +217,18 @@ export async function reservarPeloLink(
   if ('recusa' in a) return { status: (a.recusa as { status: StatusDaReserva }).status };
   if (a.bruto.situacao === 'realizado') return { status: 'ja_realizado' };
 
+  // Repetição do pedido que já virou reserva (clique duplo): o banco devolve a
+  // mesma reserva, sem conferir de novo. Qualquer outro pedido passa pelo motor,
+  // mesmo com a página em "agendado": a reserva pode ter caído no meio do caminho,
+  // e o banco só confere as regras do tipo e as sobreposições diretas.
+  const atual = a.bruto.reserva as { starts_at?: unknown } | null;
+  const repeticao =
+    a.bruto.situacao === 'agendado' &&
+    typeof atual?.starts_at === 'string' &&
+    new Date(atual.starts_at).getTime() === inicio.getTime();
+
   let bufferMin = 0;
-  if (a.bruto.situacao === 'disponivel') {
+  if (!repeticao) {
     // Mesmo cálculo da página: o horário tem de estar entre os oferecidos agora.
     try {
       const agora = d.agora();
@@ -227,8 +237,11 @@ export async function reservarPeloLink(
         d.contexto(a.hostId, de, new Date(ate.getTime() + 2 * 86_400_000)),
         d.pendentes(a.hostId, new Date(agora.getTime() - PENDENTE_VALE_MS)),
       ]);
-      if (!horarioOferecido(inicio, ctx, a.regras, pendentes, agora))
-        return { status: 'horario_indisponivel' };
+      if (!horarioOferecido(inicio, ctx, a.regras, pendentes, agora)) {
+        // Já tem horário marcado: avisa isso, e não que o horário está ocupado.
+        const reserva = a.bruto.situacao === 'agendado' ? reservaPublica(a.bruto.reserva) : null;
+        return reserva ? { status: 'ja_agendado', reserva } : { status: 'horario_indisponivel' };
+      }
       bufferMin = ctx.regras.bufferMin;
     } catch (e) {
       console.error(
