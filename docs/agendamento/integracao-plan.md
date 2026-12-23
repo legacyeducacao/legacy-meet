@@ -2,7 +2,7 @@
 
 O Legacy Meet é o dono dos agendamentos pelo link: o link de cada empresa, o horário escolhido e a reunião. O primeiro é o kickoff financeiro, conduzido pela Danielle. O Plan só lê, por uma função do banco (Supabase `eddfdgefrwjxfafkkzls`) chamada com o usuário logado no Plan. É a mesma forma de `agenda_do_cliente()` ([docs/agenda/integracao-plan-cliente.md](../agenda/integracao-plan-cliente.md)).
 
-**Disponível só depois que a migration [integracoes/agendamento/001_agendamento.sql](../../integracoes/agendamento/001_agendamento.sql) for aplicada em produção.** Até lá, a chamada volta erro de função inexistente (`PGRST202`). O Plan pode tratar esse erro como "sem dados".
+**Disponível em produção desde 23/12/2026.** A migration é [integracoes/agendamento/001_agendamento.sql](../../integracoes/agendamento/001_agendamento.sql).
 
 ## A função: `agendamentos_das_empresas(p_tipo, p_tenants)`
 

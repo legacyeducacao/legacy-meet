@@ -1,8 +1,8 @@
 -- Agendamento pessoal pelo link (piloto: kickoff financeiro da Danielle).
 -- Projeto legacy-plan (eddfdgefrwjxfafkkzls). ADITIVA e idempotente.
 --
--- STATUS: NÃO APLICADA. Aplicar só com autorização, pelo SQL Editor
--- (docs/agendamento/2026-12-23-agendamento-pessoal-desenho.md, fase 5).
+-- STATUS: APLICADA em produção em 23/12/2026, em 5 partes (agendamento_001_parte1
+-- a parte5); as funções em produção conferem com este arquivo.
 -- Depende de: agenda 001 (agenda_gravacoes_duracao), kickoff 001 (coluna
 -- meet_user_profile.capacidades) e comercial 004 (lista atual de permissões).
 --

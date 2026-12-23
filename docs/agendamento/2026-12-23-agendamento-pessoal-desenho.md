@@ -256,3 +256,14 @@ O que mudou em relação ao desenho:
 - [docs/agendamento/integracao-plan.md](integracao-plan.md): como ler `agendamentos_das_empresas` na esteira. Cobre quem vê o quê, as colunas, o que cada situação quer dizer, como cruzar com `agenda_do_cliente()` pelo `reuniao_id` e uma sugestão de tela.
 - O guia deixa claro que concluir a etapa é decisão do Plan: o Meet não escreve em `client_casa_progresso`.
 - Nenhuma mudança de código nesta fase.
+
+### Fase 5 (23/12/2026): produção, em andamento
+
+- **Migration aplicada** em produção em 5 partes (`agendamento_001_parte1` a `parte5`). Os corpos das 29 funções em produção conferem, por hash, com [integracoes/agendamento/001_agendamento.sql](../../integracoes/agendamento/001_agendamento.sql). As tabelas estão com RLS ligado e sem acesso para `anon` e `authenticated`.
+- **Tipo criado:** `kickoff_financeiro` ("Kickoff Financeiro"), conduzido pela Danielle, com os padrões da seção 11 e o título "Kickoff Financeiro · {empresa}".
+- **Conferido sem gravar nada:** `agendamentos_das_empresas` e o painel devolvem as 11 empresas da carteira dela, todas em `sem_link`.
+- **Falta:**
+  - levar o código desta branch para produção (as páginas `/agendar` e `/agenda/agendamentos` ainda não existem lá);
+  - conferir `KICKOFF_PUBLIC_BASE_URL` e `KICKOFF_ORIGEM_SECRET` no servidor;
+  - a Danielle configurar o expediente em Minha disponibilidade (hoje ela não tem nenhum, e vale o padrão do Meet, de segunda a sexta, das 8h às 12h e das 13h às 18h) e bloquear lá os compromissos que só estão no Google;
+  - piloto com uma empresa.
