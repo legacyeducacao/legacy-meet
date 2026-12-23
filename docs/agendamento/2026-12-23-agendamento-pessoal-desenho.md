@@ -267,3 +267,14 @@ O que mudou em relação ao desenho:
   - conferir `KICKOFF_PUBLIC_BASE_URL` e `KICKOFF_ORIGEM_SECRET` no servidor;
   - a Danielle configurar o expediente em Minha disponibilidade (hoje ela não tem nenhum, e vale o padrão do Meet, de segunda a sexta, das 8h às 12h e das 13h às 18h) e bloquear lá os compromissos que só estão no Google;
   - piloto com uma empresa.
+
+### Code review (23/12/2026)
+
+Quatro problemas encontrados e corrigidos, cada um com teste (commit b2d82f9):
+
+- o servidor confere o horário no motor sempre que o pedido não é a repetição do mesmo horário, mesmo com a página em "agendado";
+- o teto de horários acompanha o horizonte e o passo do tipo (antes era fixo em 800);
+- reserva sem reunião há mais de 15 minutos deixa de valer, e a página volta a oferecer horários;
+- reserva que nunca virou reunião não aparece como "cancelado" para o Plan e a equipe.
+
+As 4 funções do banco foram reaplicadas em produção (`agendamento_001_correcao_reserva_sem_reuniao`); as 29 funções conferem com o arquivo.
