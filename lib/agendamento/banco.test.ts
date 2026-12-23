@@ -567,7 +567,7 @@ describe('reserva pelo link', () => {
     const a = await reservar(c.codigo, inicio);
     const b = await reservar(c.codigo, inicio);
     expect(b).toMatchObject({ status: 'ok', reserva_id: a.reserva_id });
-    expect(b.criar).toBeTruthy();
+    expect(b.criar).toBeNull(); // só o primeiro pedido cria a reunião
     await criarReuniao(a.reserva_id!);
     const depois = await reservar(c.codigo, inicio);
     expect(depois).toMatchObject({ status: 'ok', reserva_id: a.reserva_id, criar: null });

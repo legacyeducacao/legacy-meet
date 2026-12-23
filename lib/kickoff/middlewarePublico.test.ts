@@ -28,3 +28,17 @@ describe('middleware: rotas públicas do kickoff', () => {
     }
   });
 });
+
+describe('middleware: agendamento pessoal pelo link', () => {
+  it('página e API do link abrem sem login', async () => {
+    expect(await abre('/agendar/abcdefghjkmn')).toBe(true);
+    expect(await abre('/api/agendar/abcdefghjkmn')).toBe(true);
+    expect(await abre('/api/agendar/abcdefghjkmn/reservar')).toBe(true);
+  });
+
+  it('a agenda da equipe e a gestão dos links continuam exigindo login', async () => {
+    for (const c of ['/agenda', '/agenda/agendamentos', '/api/agenda/agendamentos', '/agendarX', '/api/agendarx/y']) {
+      expect(await abre(c)).toBe(false);
+    }
+  });
+});

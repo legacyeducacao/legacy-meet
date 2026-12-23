@@ -534,8 +534,8 @@ end $$;
 -- ter mudado no mesmo segundo e grava.
 --   {"status": "ok", "reserva_id", "reserva": {...}, "criar": {...}}
 --       criar = o que o servidor precisa para criar a reunião (só servidor);
---       pedido repetido no mesmo horário devolve a mesma reserva ("criar" só
---       enquanto ela ainda não tem reunião);
+--       pedido repetido no mesmo horário devolve a mesma reserva, sem "criar"
+--       (só o primeiro pedido cria a reunião: nunca duas);
 --   {"status": "ja_agendado", "reserva": {...}}   já tem outro horário marcado
 --   {"status": "ja_realizado"}                     tipo de uma vez só, já feito
 --   {"status": "horario_indisponivel"}             fora das regras ou ocupado
@@ -609,8 +609,9 @@ begin
       if v_atual.convite_id = v_convite and v_atual.inicio = p_inicio then
         return jsonb_build_object('status', 'ok', 'reserva_id', v_atual.id,
           'reserva', public._agenda_agendamento_publico_reserva(v_atual.id),
-          'criar', case when v_atual.meeting_id is null and v_atual.reuniao_ligada_em is null
-                        then public._agenda_agendamento_dados_reuniao(v_atual.id) end);
+          -- Sem "criar": quem fez o primeiro pedido é quem cria a reunião. Se ele
+          -- caiu, a reserva se desfaz sozinha em 15 minutos.
+          'criar', null);
       end if;
       return jsonb_build_object('status', 'ja_agendado', 'reserva', public._agenda_agendamento_publico_reserva(v_atual.id));
     end if;

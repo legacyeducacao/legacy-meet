@@ -212,3 +212,15 @@ O que mudou em relação ao desenho:
 - **Permissão nova `agendamento.manage`** entra na lista de permissões do perfil do Meet. Também podem gerir o tipo quem o conduz e o admin.
 - **Co-anfitrião:** a conferência no banco olha as reuniões em que a pessoa é dona. As reuniões em que ela é anfitriã adicional entram na conferência do servidor (motor da agenda com co-anfitrião).
 
+
+### Fase 2 (23/12/2026): página e rotas públicas
+
+- **Página:** `/agendar/<código>` ([app/agendar/[codigo]/page.tsx](../../app/agendar/[codigo]/page.tsx), [components/agendamento/AgendamentoPessoal.tsx](../../components/agendamento/AgendamentoPessoal.tsx)). Reaproveita o calendário e a moldura do Impulsão: no agendamento pessoal, o calendário não mostra vagas e o cabeçalho traz o nome do tipo.
+- **Rotas:** `GET /api/agendar/<código>` e `POST /api/agendar/<código>/reservar`. São públicas no middleware e usam a mesma origem em hash (`KICKOFF_ORIGEM_SECRET`) e os mesmos cabeçalhos do Impulsão.
+- **Servidor:** [lib/agendamento/servidor.ts](../../lib/agendamento/servidor.ts). Calcula os horários com o contexto da agenda de quem conduz, incluindo as reuniões em que ela é co-anfitriã. Confere o horário pedido antes de ir ao banco e passa o intervalo dela à reserva. Cria a reunião com `criarReunioes()`, com convite no Google para quem conduz, para a empresa e para o e-mail informado, e liga a reunião à reserva. Se a reunião não for criada, a reserva cai. Se ela for criada mas não puder ser ligada, a reunião é cancelada e a reserva cai.
+- **Pedido repetido** (clique duplo) devolve a mesma reserva e não cria uma segunda reunião: só o primeiro pedido cria.
+- **Testes:**
+  - [lib/agendamento/servidor.test.ts](../../lib/agendamento/servidor.test.ts) (12);
+  - [app/api/agendar/route.test.ts](../../app/api/agendar/route.test.ts) (5);
+  - middleware ([lib/kickoff/middlewarePublico.test.ts](../../lib/kickoff/middlewarePublico.test.ts), 2 novos).
+- **Não verificado:** a página não foi aberta no navegador. O app local fala com o banco de produção, onde a migration ainda não existe, então a página só mostraria o erro.
