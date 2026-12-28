@@ -67,3 +67,15 @@ Não sai nada além do que está na tabela: nem e-mail, nem telefone do particip
 `agendamentos_das_empresas` em [integracoes/agendamento/001_agendamento.sql](../../integracoes/agendamento/001_agendamento.sql), seção 7, com testes em [lib/agendamento/banco.test.ts](../../lib/agendamento/banco.test.ts).
 
 O Plan não deve ler as tabelas `agenda_agendamento_*` direto: elas têm RLS fechado e só o servidor do Meet as acessa. Se precisar de outro campo, peça ao time do Meet para ajustar a função.
+
+## A etapa da reunião (002) e o que o Plan faz com ela
+
+Desde [002_etapa_da_reuniao.sql](../../integracoes/agendamento/002_etapa_da_reuniao.sql), toda reunião do Meet pode dizer que etapa da casa Financeira ela cumpre, em `agenda_reuniao_etapa`. Hoje há duas etapas, a 1 (KickOff) e a 6 (rotinas e acordos). O nome da reunião deixa de importar.
+
+- **Marcada pelo link:** o agendamento grava a etapa do tipo (`kickoff_financeiro` → etapa 1), com origem `agendamento`.
+- **Marcada pela equipe:** no detalhe da reunião, na agenda, aparece o campo "Etapa da casa Financeira". Quem vê o campo: a dupla financeira do cliente e quem pode alterar a reunião. Marcar a etapa 1 cria uma reserva "marcada pela equipe". Assim, o painel de agendamentos também a conta, e a empresa não fica com dois KickOffs agendados.
+- **Carga de 28/12/2026:** os 9 KickOffs que já tinham acontecido foram marcados com origem `carga`.
+
+No Plan, a migration `20261228b_reunioes_da_casa_financeira.sql` faz duas coisas:
+- **Conclui a etapa sozinha.** Isso acontece quando a reunião termina ou ganha gravação. A data é a de quando ela aconteceu, o autor é "Legacy Meet", e a linha do tempo anota "Reunião realizada: …". Se a equipe já concluiu ou pulou a etapa, nada muda.
+- **Mostra mais na `esteira_do_cliente`.** Ela devolve todas as reuniões da casa (com `etapa`, `financeira` e `gravada`) e o objeto `kickoff_financeiro`, que vem de `_agenda_agendamento_da_empresa`. É com isso que a linha do tempo mostra "Link enviado" e "Cliente agendou".

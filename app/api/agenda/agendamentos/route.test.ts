@@ -165,6 +165,20 @@ describe('acesso à seção', () => {
   });
 });
 
+describe('empresas do tipo', () => {
+  it('"marcado pela equipe" só quando há reserva (sem reserva o banco devolve pelo_link false)', async () => {
+    state.user = mk({ id: DANI });
+    const base = { da_carteira: true, inicio: null, fim: null, reuniao_id: null, link: null };
+    state.respostaRpc.agenda_agendamento_painel = [
+      { ...base, tenant_id: 't1', empresa: 'Sem link', situacao: 'sem_link', reserva_id: null, pelo_link: false },
+      { ...base, tenant_id: 't2', empresa: 'Pela equipe', situacao: 'agendado', reserva_id: 'r2', pelo_link: false },
+      { ...base, tenant_id: 't3', empresa: 'Pelo link', situacao: 'agendado', reserva_id: 'r3', pelo_link: true },
+    ];
+    const j = await (await get(`?tipo=${TIPO}`)).json();
+    expect(j.empresas.map((e: { peloLink: boolean | null }) => e.peloLink)).toEqual([null, false, true]);
+  });
+});
+
 describe('ações', () => {
   it('gerar link usa o endereço oficial e o usuário da sessão', async () => {
     state.user = mk({ id: DANI });

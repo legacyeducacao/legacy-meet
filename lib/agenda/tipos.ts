@@ -56,6 +56,27 @@ export interface EventoDTO {
   tipoEvento?: 'kickoff_impulsao';
   /** Configuração da sessão de kickoff: só para quem gerencia kickoffs. */
   kickoff?: { capacidade: number; aceitaReservas: boolean; ocupadas: number };
+  /** Etapa da casa (Legacy Plan) que a reunião cumpre, ex.: KickOff Financeiro. */
+  etapa?: EtapaDaReuniao | null;
+  /** Pode marcar ou trocar a etapa (empresa com a casa Financeira ligada). */
+  podeMarcarEtapa?: boolean;
+}
+
+/** Etapa de uma casa do cliente no Legacy Plan (casa_trilha_itens). */
+export interface EtapaDaReuniao {
+  casa: 'financeira';
+  etapaId: number;
+}
+
+/** Etapas da casa Financeira que são reuniões (o resto da trilha é trabalho da equipe). */
+export const ETAPAS_DE_REUNIAO: ReadonlyArray<EtapaDaReuniao & { nome: string }> = [
+  { casa: 'financeira', etapaId: 1, nome: 'KickOff Financeiro' },
+  { casa: 'financeira', etapaId: 6, nome: 'Reunião de rotinas e acordos' },
+];
+
+export function nomeDaEtapa(e: EtapaDaReuniao | null | undefined): string | null {
+  if (!e) return null;
+  return ETAPAS_DE_REUNIAO.find((x) => x.casa === e.casa && x.etapaId === e.etapaId)?.nome ?? `Etapa ${e.etapaId} da Financeira`;
 }
 
 export interface FeriadoDTO {

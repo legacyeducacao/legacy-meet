@@ -24,7 +24,7 @@ import {
   tituloPeriodo,
   type Visao,
 } from '@/lib/agenda/visao';
-import { CALENDARIOS, type Calendario, type Escopo, type EventoDTO, type FeriadoDTO, type Origem, type RespostaConflito } from '@/lib/agenda/tipos';
+import { CALENDARIOS, nomeDaEtapa, type Calendario, type EtapaDaReuniao, type Escopo, type EventoDTO, type FeriadoDTO, type Origem, type RespostaConflito } from '@/lib/agenda/tipos';
 import type { Ancora } from './Flutuante';
 import { MiniCalendario } from './MiniCalendario';
 import { GradeHoras } from './GradeHoras';
@@ -539,6 +539,19 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     if (desfazer) toast.success('No-show desfeito');
     else toast.success('Marcada como no-show', { action: { label: 'Desfazer', onClick: () => void noShow({ ...ev, status: 'no_show' }, true) } });
   };
+  const definirEtapa = async (ev: EventoDTO, etapa: EtapaDaReuniao | null) => {
+    const res = await fetch(`/api/agenda/eventos/${ev.id}/etapa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(etapa ? { casa: etapa.casa, etapaId: etapa.etapaId } : { casa: null }),
+    });
+    if (!res.ok) return toast.error('Não foi possível marcar a etapa', { description: await textoErro(res) });
+    setEventos((lista) => lista.map((e) => (e.id === ev.id ? { ...e, etapa } : e)));
+    setDetalhe((d) => (d && d.evento.id === ev.id ? { ...d, evento: { ...d.evento, etapa } } : d));
+    toast.success(etapa ? `Marcada como ${nomeDaEtapa(etapa)}` : 'Etapa desmarcada', {
+      description: 'O Legacy Plan já vê na casa Financeira do cliente.',
+    });
+  };
   const valoresDe = (ev: EventoDTO, comId: boolean): ValoresEvento => ({
     ...valoresIniciais(new Date(ev.inicio), new Date(ev.fim), ev.setor ?? setorPadrao),
     ...(comId ? { id: ev.id, recorrente: !!ev.serieId, emAndamento: ev.status === 'live' } : {}),
@@ -901,6 +914,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
             setDetalhe(null);
           }}
           onNoShow={(desfazer) => void noShow(detalhe.evento, desfazer)}
+          onEtapa={(etapa) => void definirEtapa(detalhe.evento, etapa)}
         />
       )}
 

@@ -221,6 +221,8 @@ beforeAll(async () => {
     insert into public.agenda_agendamento_tipos (id, codigo, nome, host_id, uma_vez_por_empresa) values
       ('${TIPO_REPETE}', 'repete', 'Repete', '${ADMIN}', false);
   `);
+  // 002 depois dos tipos: ela marca o kickoff_financeiro como etapa 1 da Financeira.
+  await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
 }, 60_000);
 
 afterAll(async () => {
@@ -926,5 +928,115 @@ describe('painel da equipe (agenda_agendamento_painel)', () => {
     } finally {
       await db.exec('reset role');
     }
+  });
+});
+
+describe('etapa da reunião (002)', () => {
+  type Etapa = { casa: string; etapa_id: number; origem: string };
+  const etapaDe = async (meeting: string) =>
+    um<Etapa>('select casa, etapa_id, origem from public.agenda_reuniao_etapa where meeting_id = $1', [meeting]);
+  let salasEtapa = 0;
+  async function reuniaoDaEquipe(tenant: string, inicio: string, status = 'scheduled'): Promise<string> {
+    salasEtapa += 1;
+    const fim = new Date(new Date(inicio).getTime() + 3_600_000).toISOString();
+    return (
+      await um<{ id: string }>(
+        `insert into public.meetings (tenant_id, host_id, title, scheduled_start_at, scheduled_end_at, room_name, status)
+         values ($1, $2, 'Onboarding ETF Legacy', $3, $4, $5, $6) returning id`,
+        [tenant, HOST, inicio, fim, `meet_etapa_${salasEtapa}`, status],
+      )
+    ).id;
+  }
+  const definir = (meeting: string, casa: string | null, etapa: number | null) =>
+    db.query('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [meeting, casa, etapa, HOST]);
+  const situacaoNoPlan = async (tenant: string) =>
+    (await doPlan(EXECUTOR_PLAN, [tenant]))[0];
+  const daEmpresa = async (tenant: string) =>
+    (
+      await um<{ r: Record<string, unknown> }>(
+        "select public._agenda_agendamento_da_empresa('kickoff_financeiro', $1) as r",
+        [tenant],
+      )
+    ).r;
+
+  it('o KickOff Financeiro é a etapa 1 da Financeira; quem agenda pelo link já leva a etapa', async () => {
+    expect(
+      await um('select casa, etapa_id from public.agenda_agendamento_tipos where id = $1', [TIPO]),
+    ).toEqual({ casa: 'financeira', etapa_id: 1 });
+    const a = await empresaAgendada();
+    expect(await etapaDe(a.meeting)).toMatchObject({ casa: 'financeira', etapa_id: 1, origem: 'agendamento' });
+    // Tipo sem etapa não marca nada.
+    const b = await empresaAgendada(TIPO_REPETE);
+    expect(await etapaDe(b.meeting)).toBeUndefined();
+  });
+
+  it('marcada na agenda vira "marcado pela equipe": painel, Plan e página enxergam', async () => {
+    const tenant = await novaEmpresa('Feito fora do link');
+    const meeting = await reuniaoDaEquipe(tenant, horario(-3), 'ended');
+    await definir(meeting, 'financeira', 1);
+    expect(await etapaDe(meeting)).toMatchObject({ origem: 'equipe' });
+
+    const l = (
+      await db.query<{ situacao: string; pelo_link: boolean; reuniao_id: string; participante_nome: string }>(
+        'select * from public.agenda_agendamento_painel($1, $2)',
+        [TIPO, [tenant]],
+      )
+    ).rows[0];
+    expect(l).toMatchObject({ situacao: 'realizado', pelo_link: false, reuniao_id: meeting });
+    expect(l.participante_nome).toMatch(/Feito fora do link/);
+    expect(await situacaoNoPlan(tenant)).toMatchObject({ situacao: 'realizado', reuniao_id: meeting });
+    expect(await daEmpresa(tenant)).toMatchObject({
+      tipo: 'kickoff_financeiro', situacao: 'realizado', reuniao_id: meeting, pelo_link: false,
+    });
+
+    // Uma vez por empresa: o link responde "já realizado".
+    const c = await gerar(tenant);
+    expect((await abrir(c.codigo)).situacao).toBe('realizado');
+    expect((await reservar(c.codigo, horarioLivre())).status).toBe('ja_realizado');
+  });
+
+  it('não deixa marcar outra reunião enquanto há um KickOff agendado pelo link', async () => {
+    const a = await empresaAgendada();
+    const outra = await reuniaoDaEquipe(a.tenant, horario(1, 12));
+    const e = await falha('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [outra, 'financeira', 1, HOST]);
+    expect(e.code).toBe('22023');
+    expect(e.message).toMatch(/já tem Kickoff Financeiro agendado/);
+    expect(await etapaDe(outra)).toBeUndefined();
+  });
+
+  it('desmarcar tira a reserva da equipe; faltou libera o link de novo', async () => {
+    const tenant = await novaEmpresa('Desmarca');
+    const meeting = await reuniaoDaEquipe(tenant, horario(4, 12));
+    await definir(meeting, 'financeira', 1);
+    expect((await situacaoNoPlan(tenant)).situacao).toBe('agendado');
+    await definir(meeting, null, null);
+    expect(await etapaDe(meeting)).toBeUndefined();
+    expect((await situacaoNoPlan(tenant)).situacao).toBe('sem_link');
+
+    const t2 = await novaEmpresa('Faltou');
+    const m2 = await reuniaoDaEquipe(t2, horario(-2), 'no_show');
+    await definir(m2, 'financeira', 1);
+    expect((await situacaoNoPlan(t2)).situacao).toBe('faltou');
+    const c = await gerar(t2);
+    expect((await abrir(c.codigo)).situacao).toBe('disponivel');
+  });
+
+  it('confere a etapa e a empresa; fechado para anon e authenticated', async () => {
+    const tenant = await novaEmpresa('Confere');
+    const meeting = await reuniaoDaEquipe(tenant, horario(5, 12));
+    expect((await falha('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [meeting, 'gestao', 1, HOST])).code).toBe('22023');
+    expect((await falha('select public.agenda_reuniao_definir_etapa(gen_random_uuid(), $1, 1, $2)', ['financeira', HOST])).code).toBe('P0002');
+    expect(await daEmpresa(tenant)).toMatchObject({ situacao: 'sem_link', inicio: null, link_enviado_em: null });
+    await db.exec('set role authenticated');
+    try {
+      expect((await falha('select * from public.agenda_reuniao_etapa')).code).toBe('42501');
+      expect((await falha('select public.agenda_reuniao_definir_etapa($1, $2, 1, $3)', [meeting, 'financeira', HOST])).code).toBe('42501');
+    } finally {
+      await db.exec('reset role');
+    }
+  });
+
+  it('roda de novo sem erro (idempotente)', async () => {
+    await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
   });
 });

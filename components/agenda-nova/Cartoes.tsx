@@ -2,14 +2,14 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Clock, Copy, ExternalLink, GraduationCap, History, Link2, MapPin, Monitor, Pencil, Repeat, Trash2, User, UserX, Users, Video } from 'lucide-react';
+import { Clock, Copy, ExternalLink, GraduationCap, History, Link2, ListChecks, MapPin, Monitor, Pencil, Repeat, Trash2, User, UserX, Users, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { localYmd } from '@/lib/agenda-engine';
 import { faixaHorario, rotuloDia } from '@/lib/agenda/visao';
-import type { EventoDTO } from '@/lib/agenda/tipos';
+import { ETAPAS_DE_REUNIAO, nomeDaEtapa, type EtapaDaReuniao, type EventoDTO } from '@/lib/agenda/tipos';
 import { rotuloModalidade } from '@/lib/agenda/turmas';
 import { Flutuante, type Ancora } from './Flutuante';
 import { EscolhaCloser } from './EscolhaCloser';
@@ -42,7 +42,10 @@ export function DetalhesEvento({
   onRemoverBloqueio,
   onUltimaReuniao,
   onNoShow,
+  onEtapa,
 }: {
+  /** Marca (ou desmarca) a etapa da casa que a reunião cumpre. */
+  onEtapa?: (etapa: EtapaDaReuniao | null) => void;
   onRemoverBloqueio: () => void;
   /** Abre o resumo da última reunião com o mesmo cliente. */
   onUltimaReuniao: () => void;
@@ -112,9 +115,31 @@ export function DetalhesEvento({
               {evento.status && STATUS[evento.status] && <Badge variant="outline">{STATUS[evento.status]}</Badge>}
               {kickoff && <Badge variant="outline">Kickoff Impulsão</Badge>}
               {evento.onboarding && <Badge variant="outline">Onboarding</Badge>}
+              {evento.etapa && <Badge variant="outline">{nomeDaEtapa(evento.etapa)}</Badge>}
               <span className="text-xs text-muted-foreground">
                 {kickoff ? 'Zoom (sem sala do Meet)' : evento.gravar ? (evento.transcrever ? 'Grava e transcreve' : 'Grava') : 'Sem gravação'}
               </span>
+            </li>
+          )}
+          {reuniao && evento.podeMarcarEtapa && onEtapa && (
+            <li className="flex items-center gap-2">
+              <ListChecks className="h-4 w-4 text-muted-foreground" />
+              <select
+                className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+                value={evento.etapa ? `${evento.etapa.casa}:${evento.etapa.etapaId}` : ''}
+                onChange={(e) => {
+                  const x = ETAPAS_DE_REUNIAO.find((o) => `${o.casa}:${o.etapaId}` === e.target.value);
+                  onEtapa(x ? { casa: x.casa, etapaId: x.etapaId } : null);
+                }}
+                aria-label="Etapa da casa Financeira"
+              >
+                <option value="">Sem etapa da casa Financeira</option>
+                {ETAPAS_DE_REUNIAO.map((o) => (
+                  <option key={`${o.casa}:${o.etapaId}`} value={`${o.casa}:${o.etapaId}`}>
+                    {o.nome}
+                  </option>
+                ))}
+              </select>
             </li>
           )}
           {kickoff && evento.kickoff && (

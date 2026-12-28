@@ -26,6 +26,7 @@ import { funcaoParaSetor } from '@/lib/comercial/funcao';
 import { editavelEmAndamento, podeAlterarReuniao } from './regras';
 import type { Calendario, EventoDTO, FeriadoDTO, StatusReuniao } from './tipos';
 import { sessaoParaEvento, type LinhaSessaoTurma } from './turmas';
+import { etapasDasReunioes, responsaveisDaCasaFinanceira } from './etapas';
 
 export const FUSO = 'America/Sao_Paulo';
 
@@ -206,7 +207,11 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     }
   }
   // Sessões de kickoff do Impulsão (reuniões marcadas em agenda_kickoff_sessoes).
-  const kickoffs = await sessoesDeKickoff(ids);
+  const [kickoffs, etapas, casaFinanceira] = await Promise.all([
+    sessoesDeKickoff(ids),
+    etapasDasReunioes(ids),
+    responsaveisDaCasaFinanceira(linhas.map((l) => l.tenant_id ?? '')),
+  ]);
   const gerenciaKickoff = podeGerenciarKickoff({ isStaff: user.isStaff ?? false, isAdmin: user.isAdmin, capacidades: user.capacidades });
   return linhas
     .filter((l) => new Date(l.scheduled_end_at ?? l.scheduled_start_at).getTime() > de.getTime())
@@ -214,6 +219,19 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
       const ev = reuniaoParaEvento(l, user, rotulos.get(l.id));
       const kickoff = kickoffs.get(l.id);
       if (kickoff) return marcarEventoKickoff(ev, kickoff, gerenciaKickoff);
+      ev.etapa = etapas.get(l.id) ?? null;
+      const responsaveis = l.tenant_id ? casaFinanceira.get(l.tenant_id) : undefined;
+      ev.podeMarcarEtapa =
+        ev.setor === 'executoria' &&
+        !!responsaveis &&
+        (responsaveis.has(user.id) ||
+          podeAlterarReuniao({
+            userId: user.id,
+            isAdmin: user.isAdmin,
+            hostId: l.host_id,
+            setor: ev.setor,
+            coHostIds: (l.meet_meeting_hosts ?? []).map((h) => h.user_id),
+          }));
       // Encontro de grupo do Impulsão (o cliente da reunião é o da Legacy).
       return deGrupo.has(l.id) ? { ...ev, calendario: 'impulsao' as const } : ev;
     });
