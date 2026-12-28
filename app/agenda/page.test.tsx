@@ -21,6 +21,7 @@ vi.mock('next/navigation', () => ({
 }));
 // Telas trocadas por stubs: o teste é só do acesso e das props.
 vi.mock('@/components/AppShell', () => ({ AppShell: () => null }));
+vi.mock('@/lib/agendamento/rota', () => ({ podeVerAgendamentos: async () => false }));
 vi.mock('@/components/agenda-nova/AgendaNova', () => ({ AgendaNova: () => null }));
 vi.mock('@/components/agenda-nova/painel/Painel', () => ({ Painel: () => null }));
 vi.mock('@/components/agenda-nova/config/Configuracoes', () => ({ Configuracoes: () => null }));

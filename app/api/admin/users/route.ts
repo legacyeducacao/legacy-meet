@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { createAdminSupabase } from '@/lib/supabase/admin';
-import { alternarCapacidade, lerCapacidades, PERMISSAO_KICKOFF } from '@/lib/kickoff/regras';
+import { alternarCapacidade, lerCapacidades, PERMISSAO_AGENDAMENTO, PERMISSAO_KICKOFF } from '@/lib/kickoff/regras';
 import { funcaoParaSetor } from '@/lib/comercial/funcao';
 import { removerUsuario } from '@/lib/usuarios/remover';
 import { PERMISSAO_VER_TODAS_GRAVACOES } from '@/lib/acessoGravacoes';
@@ -37,6 +37,7 @@ export async function GET() {
       agendaNova: p?.agenda_nova === true,
       kickoffImpulsao: lerCapacidades(p).includes(PERMISSAO_KICKOFF),
       verTodasGravacoes: lerCapacidades(p).includes(PERMISSAO_VER_TODAS_GRAVACOES),
+      agendamentos: lerCapacidades(p).includes(PERMISSAO_AGENDAMENTO),
       funcaoComercial: funcaoParaSetor(p?.funcao_comercial, p?.sector),
       // Time da Executoria (NPS por time): a escolha salva no Meet (null =
       // automático) e o time que o automático daria, pelo que o Plan diz.
@@ -100,22 +101,25 @@ export async function PATCH(req: NextRequest) {
     funcaoComercial?: string | null;
     /** Permissão "Ver todas as gravações" (sem ser admin). */
     verTodasGravacoes?: boolean;
+    /** Permissão "Gerenciar agendamentos pelo link" (agendamento.manage). */
+    agendamentos?: boolean;
     /** Time da Executoria: gestao, financeira, cs, nenhum ou null (automático). */
     timeExecutoria?: string | null;
   };
-  const { userId, isAdmin, sector, agendaNova, kickoffImpulsao, verTodasGravacoes } = corpo;
+  const { userId, isAdmin, sector, agendaNova, kickoffImpulsao, verTodasGravacoes, agendamentos } = corpo;
   if (!userId) return new NextResponse('userId obrigatório', { status: 400 });
   const admin = createAdminSupabase();
   // Permissões (kickoff, ver todas as gravações): só mexe em capacidades quando
   // vierem no corpo, e sem apagar as outras que o perfil já tiver.
   let capacidades: string[] | undefined;
-  if (typeof kickoffImpulsao === 'boolean' || typeof verTodasGravacoes === 'boolean') {
+  if (typeof kickoffImpulsao === 'boolean' || typeof verTodasGravacoes === 'boolean' || typeof agendamentos === 'boolean') {
     const { data: atual } = await admin.from('meet_user_profile').select('*').eq('user_id', userId).maybeSingle();
     capacidades = lerCapacidades(atual);
     if (typeof kickoffImpulsao === 'boolean') capacidades = alternarCapacidade(capacidades, PERMISSAO_KICKOFF, kickoffImpulsao);
     if (typeof verTodasGravacoes === 'boolean') {
       capacidades = alternarCapacidade(capacidades, PERMISSAO_VER_TODAS_GRAVACOES, verTodasGravacoes);
     }
+    if (typeof agendamentos === 'boolean') capacidades = alternarCapacidade(capacidades, PERMISSAO_AGENDAMENTO, agendamentos);
   }
   const { error } = await admin
     .from('meet_user_profile')

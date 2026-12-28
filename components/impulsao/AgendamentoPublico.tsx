@@ -196,7 +196,16 @@ export function AgendamentoPublico({ codigo }: { codigo: string }) {
 }
 
 /** Marca da Legacy no alto; conteúdo largo (agendamento) ou estreito (avisos). */
-export function Moldura({ largo = false, children }: { largo?: boolean; children: React.ReactNode }) {
+export function Moldura({
+  largo = false,
+  subtitulo = 'Impulsão Empresarial',
+  children,
+}: {
+  largo?: boolean;
+  /** Linha abaixo de Legacy Executoria no cabeçalho. */
+  subtitulo?: string;
+  children: React.ReactNode;
+}) {
   const largura = largo ? 'max-w-6xl' : 'max-w-xl';
   // O estilo global do Meet trava a rolagem da página (html e body com overflow
   // oculto, por causa da sala de vídeo). Por isso esta moldura é quem rola: sem
@@ -209,7 +218,7 @@ export function Moldura({ largo = false, children }: { largo?: boolean; children
           <img src="/favicon.svg" alt="" className="size-9 rounded-lg" />
           <div className="leading-tight">
             <p className="text-sm font-semibold">Legacy Executoria</p>
-            <p className="text-xs text-muted-foreground">Impulsão Empresarial</p>
+            <p className="text-xs text-muted-foreground">{subtitulo}</p>
           </div>
         </header>
         <main className={cn('mx-auto w-full flex-1 px-4 py-5 sm:px-6 sm:py-8', largura)}>{children}</main>

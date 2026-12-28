@@ -3,8 +3,9 @@ import { createServerClient } from '@supabase/ssr';
 
 // Rotas PÚBLICAS (sem login): login, sala, obrigado, e APIs usadas por convidados/CRM/worker.
 // /impulsao: agendamento do kickoff pelo link do convite (o código da URL é a credencial).
+// /agendar: agendamento pessoal pelo link (ex.: kickoff financeiro), mesma regra.
 // /definir-senha.html: página única da Legacy que abre o link de senha do Legacy Hub.
-const PUBLIC_PREFIXES = ['/login', '/rooms', '/obrigado', '/impulsao', '/definir-senha.html'];
+const PUBLIC_PREFIXES = ['/login', '/rooms', '/obrigado', '/impulsao', '/agendar', '/definir-senha.html'];
 const PUBLIC_API_PREFIXES = [
   '/api/connection-details', '/api/room/', '/api/meetings', '/api/record/', '/api/auth/',
   '/api/nps/context', '/api/nps/submit', '/api/telemetry',
@@ -18,6 +19,8 @@ const PUBLIC_API_PREFIXES = [
   // Agendamento público do kickoff: valida o código do convite no banco, com limite
   // de tentativas por origem. A gestão dos convites fica em /api/agenda/kickoffs (login).
   '/api/impulsao/',
+  // Agendamento pessoal pelo link: mesma regra. A gestão fica em /api/agenda/agendamentos (login).
+  '/api/agendar/',
 ];
 
 function isPublic(path: string) {

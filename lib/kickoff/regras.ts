@@ -10,8 +10,11 @@ export const KICKOFF_TIPO = 'kickoff_impulsao' as const;
 /** Permissão funcional que libera a gestão dos kickoffs (meet_user_profile.capacidades). */
 export const PERMISSAO_KICKOFF = 'kickoff_impulsao.manage' as const;
 
+/** Gerenciar os agendamentos pelo link (gerar links, cancelar): integracoes/agendamento/001. */
+export const PERMISSAO_AGENDAMENTO = 'agendamento.manage' as const;
+
 /** Permissões que o perfil aceita (mesma lista do check do banco). */
-export const CAPACIDADES_CONHECIDAS: readonly string[] = [PERMISSAO_KICKOFF, PERMISSAO_VER_TODAS_GRAVACOES];
+export const CAPACIDADES_CONHECIDAS: readonly string[] = [PERMISSAO_KICKOFF, PERMISSAO_VER_TODAS_GRAVACOES, PERMISSAO_AGENDAMENTO];
 
 /** Configuração básica do tipo de evento (M1: fixa no código). */
 export const CAPACIDADE_PADRAO = 5;

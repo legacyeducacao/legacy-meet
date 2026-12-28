@@ -1,0 +1,408 @@
+/**
+ * Seção da equipe do agendamento pelo link (/agenda/agendamentos), no servidor
+ * (service_role). Quem pode o quê é conferido aqui (equipeRegras.ts) e de novo
+ * no banco nas funções que gravam (gerar, reemitir, revogar, cancelar).
+ */
+import { after } from 'next/server';
+import type { CurrentUser } from '@/lib/auth';
+import { deleteCalendarEvent } from '@/lib/calendar';
+import { enderecoPublico } from '@/lib/kickoff/enderecoPublico';
+import { createAdminSupabase } from '@/lib/supabase/admin';
+import {
+  podeGerirTipo,
+  validarMudancaDoTipo,
+  validarTipoNovo,
+  type SituacaoNoPainel,
+  type TipoDeAgendamento,
+} from './equipeRegras';
+
+export type Resultado<T> = { ok: true; dados: T } | { ok: false; status: number; message: string };
+const falhou = (status: number, message: string) => ({ ok: false as const, status, message });
+const doBanco = (e: { code?: string | null; message?: string | null }) => {
+  const x = erroDoBanco(e);
+  return falhou(x.status, x.message);
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const ehUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+
+/** Erro do banco -> resposta (mensagem do banco quando é regra de negócio). */
+export function erroDoBanco(e: { code?: string | null; message?: string | null }): {
+  status: number;
+  message: string;
+} {
+  const message = e.message?.trim() || 'Falha ao gravar no banco';
+  switch (e.code) {
+    case '42501':
+      return { status: 403, message };
+    case 'P0002':
+      return { status: 404, message };
+    case '23505':
+      return { status: 409, message };
+    case '22023':
+      return { status: 422, message };
+    case '23514':
+    case '23502':
+      return { status: 400, message: 'Configuração inválida.' };
+    case '23503':
+      return { status: 400, message: 'Pessoa ou empresa não encontrada.' };
+    case 'PGRST202':
+    case 'PGRST205':
+    case '42883':
+    case '42P01':
+      return {
+        status: 503,
+        message:
+          'O agendamento pelo link ainda não foi instalado no banco (integracoes/agendamento/001 pendente).',
+      };
+    default:
+      return { status: 500, message };
+  }
+}
+
+interface LinhaTipo {
+  id: string;
+  codigo: string;
+  nome: string;
+  host_id: string;
+  duracao_min: number;
+  passo_min: number;
+  antecedencia_horas: number;
+  horizonte_dias: number;
+  faixa_inicio: string | null;
+  faixa_fim: string | null;
+  titulo: string;
+  gravar: boolean;
+  transcrever: boolean;
+  onboarding: boolean;
+  uma_vez_por_empresa: boolean;
+  validade_convite_dias: number;
+  ativo: boolean;
+  host: { name: string | null } | { name: string | null }[] | null;
+}
+
+const COLUNAS_TIPO =
+  'id, codigo, nome, host_id, duracao_min, passo_min, antecedencia_horas, horizonte_dias, faixa_inicio, faixa_fim, titulo, gravar, transcrever, onboarding, uma_vez_por_empresa, validade_convite_dias, ativo, host:users!agenda_agendamento_tipos_host_id_fkey(name)';
+
+function tipoDaLinha(l: LinhaTipo): TipoDeAgendamento {
+  const host = Array.isArray(l.host) ? l.host[0] : l.host;
+  return {
+    id: l.id,
+    codigo: l.codigo,
+    nome: l.nome,
+    hostId: l.host_id,
+    hostNome: host?.name ?? null,
+    duracaoMin: l.duracao_min,
+    passoMin: l.passo_min,
+    antecedenciaHoras: l.antecedencia_horas,
+    horizonteDias: l.horizonte_dias,
+    faixaInicio: l.faixa_inicio,
+    faixaFim: l.faixa_fim,
+    titulo: l.titulo,
+    gravar: l.gravar,
+    transcrever: l.transcrever,
+    onboarding: l.onboarding,
+    umaVezPorEmpresa: l.uma_vez_por_empresa,
+    validadeConviteDias: l.validade_convite_dias,
+    ativo: l.ativo,
+  };
+}
+
+/** Todos os tipos. null = estrutura ainda não instalada no banco. */
+export async function listarTipos(): Promise<TipoDeAgendamento[] | null> {
+  const { data, error } = await createAdminSupabase()
+    .from('agenda_agendamento_tipos')
+    .select(COLUNAS_TIPO)
+    .order('nome');
+  if (error) {
+    console.error('[agendamento] tipos:', error.message);
+    return null;
+  }
+  return ((data ?? []) as unknown as LinhaTipo[]).map(tipoDaLinha);
+}
+
+async function tipoQueGere(
+  user: CurrentUser,
+  tipoId: unknown,
+): Promise<Resultado<TipoDeAgendamento>> {
+  if (!ehUuid(tipoId)) return falhou(400, 'Tipo de agendamento inválido');
+  const { data, error } = await createAdminSupabase()
+    .from('agenda_agendamento_tipos')
+    .select(COLUNAS_TIPO)
+    .eq('id', tipoId)
+    .maybeSingle();
+  if (error) return doBanco(error);
+  if (!data) return falhou(404, 'Tipo de agendamento não encontrado');
+  const tipo = tipoDaLinha(data as unknown as LinhaTipo);
+  if (!podeGerirTipo(user, tipo))
+    return falhou(
+      403,
+      'Só quem conduz este agendamento, admin ou quem gerencia agendamentos pode fazer isso',
+    );
+  return { ok: true, dados: tipo };
+}
+
+export interface EmpresaNoPainel {
+  tenantId: string;
+  empresa: string;
+  daCarteira: boolean;
+  situacao: SituacaoNoPainel;
+  inicio: string | null;
+  fim: string | null;
+  reuniaoId: string | null;
+  reservaId: string | null;
+  /** A reserva ainda vale (pode ser cancelada aqui). */
+  reservaAtiva: boolean;
+  /** Agendado pelo link (false = pela equipe). */
+  peloLink: boolean | null;
+  participante: { nome: string; email: string; telefone: string | null } | null;
+  link: string | null;
+  linkExpiraEm: string | null;
+  linkExpirado: boolean;
+  atualizadoEm: string | null;
+}
+
+const SITUACOES: readonly SituacaoNoPainel[] = [
+  'sem_link',
+  'link_enviado',
+  'agendado',
+  'realizado',
+  'faltou',
+  'cancelado',
+];
+
+/** Empresas do tipo com a situação de cada uma (carteira de quem conduz + as do tipo + as pedidas). */
+export async function painelDoTipo(
+  user: CurrentUser,
+  tipoId: unknown,
+  incluir: string[] = [],
+): Promise<Resultado<{ tipo: TipoDeAgendamento; empresas: EmpresaNoPainel[] }>> {
+  const t = await tipoQueGere(user, tipoId);
+  if (!t.ok) return t;
+  const { data, error } = await createAdminSupabase().rpc('agenda_agendamento_painel', {
+    p_tipo_id: t.dados.id,
+    p_incluir: incluir.filter(ehUuid).slice(0, 200),
+  });
+  if (error) return doBanco(error);
+  const agora = Date.now();
+  const empresas = ((data ?? []) as Array<Record<string, unknown>>).map((l): EmpresaNoPainel => {
+    const expira = typeof l.link_expira_em === 'string' ? l.link_expira_em : null;
+    return {
+      tenantId: String(l.tenant_id),
+      empresa: String(l.empresa ?? 'Empresa'),
+      daCarteira: l.da_carteira === true,
+      situacao: SITUACOES.includes(l.situacao as SituacaoNoPainel)
+        ? (l.situacao as SituacaoNoPainel)
+        : 'sem_link',
+      inicio: (l.inicio as string | null) ?? null,
+      fim: (l.fim as string | null) ?? null,
+      reuniaoId: (l.reuniao_id as string | null) ?? null,
+      reservaId: (l.reserva_id as string | null) ?? null,
+      reservaAtiva: l.reserva_ativa === true,
+      peloLink: typeof l.pelo_link === 'boolean' ? l.pelo_link : null,
+      participante: l.participante_nome
+        ? {
+            nome: String(l.participante_nome),
+            email: String(l.participante_email ?? ''),
+            telefone: (l.participante_telefone as string | null) ?? null,
+          }
+        : null,
+      link: (l.link as string | null) ?? null,
+      linkExpiraEm: expira,
+      linkExpirado: expira !== null && Date.parse(expira) <= agora,
+      atualizadoEm: (l.atualizado_em as string | null) ?? null,
+    };
+  });
+  return { ok: true, dados: { tipo: t.dados, empresas } };
+}
+
+export interface LinkGerado {
+  codigo: string;
+  link: string;
+  expiraEm: string;
+  reutilizado: boolean;
+}
+
+/** Gera (ou devolve o em vigor), reemite ou revoga o link de uma empresa. */
+export async function acaoNoLink(
+  user: CurrentUser,
+  acao: 'gerar' | 'reemitir' | 'revogar',
+  tipoId: unknown,
+  tenantId: unknown,
+  motivo: unknown,
+): Promise<Resultado<LinkGerado | { revogados: number }>> {
+  const t = await tipoQueGere(user, tipoId);
+  if (!t.ok) return t;
+  if (!ehUuid(tenantId)) return falhou(400, 'Empresa inválida');
+  const textoMotivo = typeof motivo === 'string' ? motivo.slice(0, 500) : null;
+  const admin = createAdminSupabase();
+  if (acao === 'revogar') {
+    const { data, error } = await admin.rpc('agenda_agendamento_convite_revogar', {
+      p_tipo_id: t.dados.id,
+      p_tenant_id: tenantId,
+      p_motivo: textoMotivo,
+      p_usuario: user.id,
+    });
+    if (error) return doBanco(error);
+    return {
+      ok: true,
+      dados: { revogados: Number((data as { revogados?: number } | null)?.revogados ?? 0) },
+    };
+  }
+  // O link sempre sai com o endereço oficial, nunca o do navegador de quem gera.
+  const e = enderecoPublico();
+  if (!e.ok) return falhou(503, e.motivo);
+  const { data, error } =
+    acao === 'gerar'
+      ? await admin.rpc('agenda_agendamento_convite_gerar', {
+          p_tipo_id: t.dados.id,
+          p_tenant_id: tenantId,
+          p_base: e.base,
+          p_usuario: user.id,
+        })
+      : await admin.rpc('agenda_agendamento_convite_reemitir', {
+          p_tipo_id: t.dados.id,
+          p_tenant_id: tenantId,
+          p_base: e.base,
+          p_motivo: textoMotivo,
+          p_usuario: user.id,
+        });
+  if (error) return doBanco(error);
+  const c = data as { codigo: string; link: string; expira_em: string; reutilizado: boolean };
+  return {
+    ok: true,
+    dados: { codigo: c.codigo, link: c.link, expiraEm: c.expira_em, reutilizado: c.reutilizado },
+  };
+}
+
+/**
+ * Cancela pelo caminho de sempre da agenda: status canceled, registro em
+ * agenda_cancelamentos e evento do Google apagado em segundo plano.
+ */
+export async function cancelarReuniaoNaAgenda(
+  meetingId: string,
+  usuarioId: string | null,
+  origem: 'cliente' | 'executor' | 'legacy',
+): Promise<void> {
+  const admin = createAdminSupabase();
+  const { data, error } = await admin
+    .from('meetings')
+    .update({ status: 'canceled' })
+    .eq('id', meetingId)
+    .eq('status', 'scheduled')
+    .select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) return; // já não estava agendada (realizada, cancelada ou no-show)
+  await admin
+    .from('agenda_cancelamentos')
+    .insert({ meeting_id: meetingId, origem, usuario_id: usuarioId });
+  await admin
+    .from('agenda_ocorrencias')
+    .update({ status: 'cancelada' })
+    .eq('meeting_id', meetingId);
+  after(async () => {
+    const { data: sec } = await admin
+      .from('meet_meeting_sector')
+      .select('calendar_event_id')
+      .eq('meeting_id', meetingId)
+      .maybeSingle();
+    const ev = (sec as { calendar_event_id?: string | null } | null)?.calendar_event_id;
+    if (!ev) return;
+    try {
+      await deleteCalendarEvent(ev);
+    } catch (e) {
+      console.error('[agendamento] falha ao apagar o evento do Google Agenda', e);
+    }
+  });
+}
+
+/** Cancela o agendamento de uma empresa (reserva e reunião). */
+export async function cancelarAgendamento(
+  user: CurrentUser,
+  reservaId: unknown,
+  motivo: unknown,
+  origem: unknown,
+): Promise<Resultado<{ reuniaoCancelada: boolean }>> {
+  if (!ehUuid(reservaId)) return falhou(400, 'Agendamento inválido');
+  const admin = createAdminSupabase();
+  const { data, error } = await admin.rpc('agenda_agendamento_cancelar', {
+    p_reserva_id: reservaId,
+    p_motivo: typeof motivo === 'string' ? motivo.slice(0, 500) : null,
+    p_usuario: user.id,
+  });
+  if (error) return doBanco(error);
+  const meetingId = (data as { meeting_id?: string | null } | null)?.meeting_id ?? null;
+  if (!meetingId) return { ok: true, dados: { reuniaoCancelada: false } };
+  const o = origem === 'cliente' || origem === 'legacy' ? origem : 'executor';
+  try {
+    await cancelarReuniaoNaAgenda(meetingId, user.id, o);
+  } catch (e) {
+    // A reserva já caiu; a reunião fica para cancelar na agenda.
+    console.error('[agendamento] reserva cancelada, reunião não:', e);
+    return falhou(
+      500,
+      'O agendamento foi cancelado, mas a reunião continua na agenda: cancele-a por lá.',
+    );
+  }
+  return { ok: true, dados: { reuniaoCancelada: true } };
+}
+
+/** Muda a configuração de um tipo. */
+export async function salvarTipo(
+  user: CurrentUser,
+  tipoId: unknown,
+  b: Record<string, unknown>,
+): Promise<Resultado<TipoDeAgendamento>> {
+  const t = await tipoQueGere(user, tipoId);
+  if (!t.ok) return t;
+  const v = validarMudancaDoTipo(b, user.isAdmin);
+  if (!v.ok) return falhou(400, v.message);
+  if (!Object.keys(v.dados).length) return { ok: true, dados: t.dados };
+  const { data, error } = await createAdminSupabase()
+    .from('agenda_agendamento_tipos')
+    .update({ ...v.dados, atualizado_por: user.id, atualizado_em: new Date().toISOString() })
+    .eq('id', t.dados.id)
+    .select(COLUNAS_TIPO)
+    .single();
+  if (error) return doBanco(error);
+  return { ok: true, dados: tipoDaLinha(data as unknown as LinhaTipo) };
+}
+
+/** Cria um tipo (só admin). */
+export async function criarTipo(
+  user: CurrentUser,
+  b: Record<string, unknown>,
+): Promise<Resultado<TipoDeAgendamento>> {
+  if (!user.isAdmin) return falhou(403, 'Só um admin cria tipos de agendamento');
+  const v = validarTipoNovo(b);
+  if (!v.ok) return falhou(400, v.message);
+  const { data, error } = await createAdminSupabase()
+    .from('agenda_agendamento_tipos')
+    .insert({ ...v.dados, criado_por: user.id, atualizado_por: user.id })
+    .select(COLUNAS_TIPO)
+    .single();
+  if (error) {
+    if (error.code === '23505') return falhou(409, 'Já existe um tipo com este código.');
+    return doBanco(error);
+  }
+  return { ok: true, dados: tipoDaLinha(data as unknown as LinhaTipo) };
+}
+
+/** Busca de empresas para gerar link (mínimo 2 letras, até 20). */
+export async function buscarEmpresasParaLink(
+  termo: string,
+): Promise<Array<{ id: string; nome: string }>> {
+  const t = termo.trim().slice(0, 80);
+  if (t.length < 2) return [];
+  const padrao = `%${t.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+  const { data, error } = await createAdminSupabase()
+    .from('client_tenants')
+    .select('id, name')
+    .ilike('name', padrao)
+    .order('name')
+    .limit(20);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Array<{ id: string; name: string | null }>).map((e) => ({
+    id: e.id,
+    nome: e.name?.trim() || 'Empresa',
+  }));
+}

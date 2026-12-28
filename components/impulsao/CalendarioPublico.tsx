@@ -43,6 +43,7 @@ export function CalendarioPublico({
   onDia,
   escolhida,
   onEscolher,
+  mostrarVagas = true,
 }: {
   sessoes: SessaoPublica[];
   /** Hoje em Brasília (YYYY-MM-DD). */
@@ -53,6 +54,8 @@ export function CalendarioPublico({
   onDia: (data: string) => void;
   escolhida: string | null;
   onEscolher: (s: SessaoPublica) => void;
+  /** false: horário individual (agendamento pessoal), sem a contagem de vagas. */
+  mostrarVagas?: boolean;
 }) {
   const porData = React.useMemo(() => horariosPorData(sessoes), [sessoes]);
   const datas = React.useMemo(() => [...porData.keys()], [porData]);
@@ -60,6 +63,7 @@ export function CalendarioPublico({
   const comum: Comum = { porData, datas, limites, hoje, dia, onDia, escolhida, onEscolher };
 
   return (
+    <ContextoDasVagas.Provider value={mostrarVagas}>
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div role="group" aria-label="Ver os horários por" className="grid h-12 w-full grid-cols-3 rounded-xl bg-muted p-1 sm:w-80">
@@ -84,8 +88,12 @@ export function CalendarioPublico({
       {visao === 'semana' && <VisaoSemana {...comum} />}
       {visao === 'dia' && <VisaoDia {...comum} />}
     </div>
+    </ContextoDasVagas.Provider>
   );
 }
+
+/** Mostrar "N vagas" em cada horário (kickoff em grupo) ou não (agendamento pessoal). */
+const ContextoDasVagas = React.createContext(true);
 
 interface Comum {
   porData: Map<string, SessaoPublica[]>;
@@ -361,6 +369,7 @@ function BotaoDeHorario({
   const base = 'border-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
   const cor = ativo ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-primary/30 bg-background hover:border-primary hover:bg-primary/5';
   const detalhe = ativo ? 'text-primary-foreground/85' : 'text-muted-foreground';
+  const comVagas = React.useContext(ContextoDasVagas);
 
   if (compacto) {
     return (
@@ -373,7 +382,7 @@ function BotaoDeHorario({
         <span className="sr-only">{dataPorExtenso(s.data)}, das </span>
         <span className="text-base font-semibold tabular-nums">{s.inicio}</span>
         <span className="sr-only"> às {s.fim}, </span>
-        <span className={cn('text-xs', detalhe)}>{vagas(s.vagas)}</span>
+        {comVagas && <span className={cn('text-xs', detalhe)}>{vagas(s.vagas)}</span>}
       </button>
     );
   }
@@ -390,7 +399,7 @@ function BotaoDeHorario({
         <span className="block whitespace-nowrap text-lg font-semibold tabular-nums">
           {s.inicio} às {s.fim}
         </span>
-        <span className={cn('block text-sm', detalhe)}>{vagas(s.vagas)}</span>
+        {comVagas && <span className={cn('block text-sm', detalhe)}>{vagas(s.vagas)}</span>}
       </span>
       {ativo ? (
         <span className="flex shrink-0 items-center gap-1 text-sm font-medium">
