@@ -249,8 +249,8 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     [me.podeKickoff],
   );
   const tipos = React.useMemo(
-    () => tiposDisponiveis({ financeira: !!me.podeExecutoria || me.isAdmin || !me.sector, impulsao: me.podeKickoff }),
-    [me.podeExecutoria, me.isAdmin, me.sector, me.podeKickoff],
+    () => tiposDisponiveis({ financeira: !!me.podeExecutoria || me.isAdmin || !me.sector }),
+    [me.podeExecutoria, me.isAdmin, me.sector],
   );
   // Um tipo gravado que a pessoa não pode mais escolher vale como "Todas".
   const tipoEfetivo: TipoDeReuniao = tipos.some((t) => t.id === tipo) ? tipo : 'todas';

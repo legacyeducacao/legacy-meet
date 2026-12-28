@@ -2,33 +2,27 @@
  * Filtros visuais da agenda. Só mudam o que aparece na tela, nunca a
  * disponibilidade.
  *
- * Os calendários separam pelo produto do cliente (Impulsão, Legado...); o
- * "tipo" separa pelo que a reunião é (KickOff Financeiro, casa Financeira,
- * Kickoffs Impulsão). Os dois se combinam: dá para ver só os KickOffs
- * Financeiros do Legado.
+ * Os calendários separam pelo produto do cliente (Impulsão, Legado...) e têm
+ * os Kickoffs Impulsão; o "tipo" separa pela etapa da casa Financeira que a
+ * reunião cumpre. Os dois se combinam: dá para ver só os KickOffs Financeiros
+ * do Legado.
  */
-import { KICKOFF_TIPO } from '@/lib/kickoff/regras';
 import { nomeDaEtapa, type Calendario, type EventoDTO } from './tipos';
 
-export type TipoDeReuniao = 'todas' | 'kickoff_financeiro' | 'casa_financeira' | 'kickoff_impulsao';
+export type TipoDeReuniao = 'todas' | 'kickoff_financeiro' | 'casa_financeira';
 
-export const TIPOS_DE_REUNIAO: Array<{
-  id: TipoDeReuniao;
-  nome: string;
-  financeira?: boolean;
-  impulsao?: boolean;
-}> = [
+export const TIPOS_DE_REUNIAO: Array<{ id: TipoDeReuniao; nome: string; financeira?: boolean }> = [
   { id: 'todas', nome: 'Todas' },
   { id: 'kickoff_financeiro', nome: 'KickOff Financeiro', financeira: true },
   { id: 'casa_financeira', nome: 'Casa Financeira', financeira: true },
-  { id: 'kickoff_impulsao', nome: 'Kickoffs Impulsão', impulsao: true },
 ];
 
-/** Os tipos que a pessoa pode escolher: Financeira para a Executoria; Impulsão para quem gerencia kickoffs. */
-export function tiposDisponiveis(p: { financeira: boolean; impulsao: boolean }) {
-  return TIPOS_DE_REUNIAO.filter(
-    (t) => (!t.financeira || p.financeira) && (!t.impulsao || p.impulsao),
-  );
+/**
+ * Os tipos que a pessoa pode escolher: os da Financeira, para a Executoria. Os
+ * Kickoffs Impulsão não entram aqui: já têm o calendário próprio.
+ */
+export function tiposDisponiveis(p: { financeira: boolean }) {
+  return TIPOS_DE_REUNIAO.filter((t) => !t.financeira || p.financeira);
 }
 
 type ComTipo = Pick<EventoDTO, 'tipoEvento' | 'etapa'>;
@@ -39,8 +33,6 @@ export function passaNoTipo(ev: ComTipo, tipo: TipoDeReuniao): boolean {
       return ev.etapa?.casa === 'financeira' && ev.etapa.etapaId === 1;
     case 'casa_financeira':
       return ev.etapa?.casa === 'financeira';
-    case 'kickoff_impulsao':
-      return ev.tipoEvento === KICKOFF_TIPO;
     default:
       return true;
   }
@@ -78,9 +70,8 @@ export const GRUPOS_DE_CALENDARIO: Array<{ id: string; nome: string; calendarios
     {
       id: 'reunioes',
       nome: 'Reuniões',
-      calendarios: ['impulsao', 'legado', 'comercial', 'outros'],
+      calendarios: ['impulsao', 'legado', 'comercial', 'outros', 'kickoff'],
     },
-    { id: 'kickoffs', nome: 'Kickoffs', calendarios: ['kickoff'] },
     { id: 'outros', nome: 'Turmas e pessoal', calendarios: ['turmas', 'bloqueios', 'feriados'] },
   ];
 
