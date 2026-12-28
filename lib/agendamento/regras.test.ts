@@ -60,7 +60,7 @@ describe('horários do link', () => {
     expect(
       horarioOferecido(sp('2027-07-02T15:55'), ctx(), { ...REGRAS, horizonteDias: 180, passoMin: 5 }, [], AGORA),
     ).toBe(true);
-  });
+  }, 30_000); // caso extremo (~52 mil candidatos): sozinho leva < 1 s, mas a suíte cheia em paralelo passa dos 5 s padrão
 
   it('respeitam o horizonte e pulam o fim de semana', () => {
     const hs = horariosDoLink(ctx(), { ...REGRAS, horizonteDias: 7 }, [], AGORA);
