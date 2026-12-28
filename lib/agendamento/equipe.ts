@@ -198,7 +198,8 @@ export async function painelDoTipo(
       reuniaoId: (l.reuniao_id as string | null) ?? null,
       reservaId: (l.reserva_id as string | null) ?? null,
       reservaAtiva: l.reserva_ativa === true,
-      peloLink: typeof l.pelo_link === 'boolean' ? l.pelo_link : null,
+      // Sem reserva, o banco devolve false (null is not null): não é "marcado pela equipe".
+      peloLink: l.reserva_id && typeof l.pelo_link === 'boolean' ? l.pelo_link : null,
       participante: l.participante_nome
         ? {
             nome: String(l.participante_nome),
