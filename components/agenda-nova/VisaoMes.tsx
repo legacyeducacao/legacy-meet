@@ -9,6 +9,7 @@ import type { EventoDTO, FeriadoDTO } from '@/lib/agenda/tipos';
 import { ocupacaoCurta } from '@/lib/kickoff/evento';
 import type { Ancora } from './Flutuante';
 import { podeTrocar } from './GradeHoras';
+import { seloDoEvento } from '@/lib/agenda/filtros';
 
 const MAX_POR_DIA = 3;
 
@@ -166,7 +167,7 @@ export function VisaoMes({
                     !e.diaInteiro && <span className="shrink-0 text-muted-foreground">{horaCurta(new Date(e.inicio), tz)}</span>
                   )}
                   <span className={cn('truncate', e.status === 'no_show' && 'line-through')}>
-                    {e.rotulo ? `${e.rotulo} · ` : ''}
+                    {seloDoEvento(e) && <span className="mr-1 rounded bg-foreground/80 px-0.5 text-[10px] font-bold text-background">{seloDoEvento(e)!.curto}</span>}
                     {e.titulo}
                   </span>
                   {e.kickoff && <span className="shrink-0 text-muted-foreground">{ocupacaoCurta(e)}</span>}

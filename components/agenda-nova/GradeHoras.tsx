@@ -16,6 +16,7 @@ import {
 import type { EventoDTO, FeriadoDTO } from '@/lib/agenda/tipos';
 import { ocupacaoCurta } from '@/lib/kickoff/evento';
 import type { Ancora } from './Flutuante';
+import { seloDoEvento } from '@/lib/agenda/filtros';
 
 type Modo = 'criar' | 'mover' | 'redimensionar';
 
@@ -406,7 +407,11 @@ export function GradeHoras({
                     )}
                     <div className={cn('flex min-w-0 gap-1', curto ? 'items-center' : 'flex-col')}>
                       <span className="truncate font-semibold">
-                        {e.rotulo && <span className="mr-1 rounded bg-black/10 px-1 dark:bg-white/15">{e.rotulo}</span>}
+                        {seloDoEvento(e) && (
+                          <span title={seloDoEvento(e)!.nome} className="mr-1 rounded bg-foreground/80 px-1 text-[10px] font-bold text-background">
+                            {seloDoEvento(e)!.curto}
+                          </span>
+                        )}
                         {e.titulo}
                       </span>
                       <span className="truncate text-muted-foreground">

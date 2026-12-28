@@ -8,6 +8,7 @@ import { faixaHorario, noDia, rotuloDia } from '@/lib/agenda/visao';
 import type { EventoDTO, FeriadoDTO } from '@/lib/agenda/tipos';
 import { ocupacaoCurta } from '@/lib/kickoff/evento';
 import type { Ancora } from './Flutuante';
+import { seloDoEvento } from '@/lib/agenda/filtros';
 
 /** Lista corrida (agenda) dos próximos dias, agrupada por dia. */
 export function VisaoLista({
@@ -64,6 +65,9 @@ export function VisaoLista({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className={cn('block truncate text-sm font-medium', e.status === 'no_show' && 'line-through')}>
+                      {seloDoEvento(e) && (
+                        <span className="mr-1 rounded bg-foreground/80 px-1 text-[11px] font-bold text-background">{seloDoEvento(e)!.nome}</span>
+                      )}
                       {e.rotulo && <span className="mr-1 rounded bg-muted px-1 text-xs">{e.rotulo}</span>}
                       {e.titulo}
                     </span>
