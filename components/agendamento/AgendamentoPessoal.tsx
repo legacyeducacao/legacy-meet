@@ -5,12 +5,15 @@ import {
   AlertCircle,
   ArrowRight,
   CalendarClock,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Globe,
   Loader2,
   Mail,
   RefreshCw,
+  ExternalLink,
   Video,
 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -572,16 +575,7 @@ function Confirmacao({
         </dl>
       </div>
       {reserva.link_sala ? (
-        <div className="space-y-3 rounded-2xl border border-border p-5 text-center">
-          <p className="text-base">No dia e horário, entre pela sala da reunião:</p>
-          <Button asChild size="lg" className="h-12 px-6 text-base">
-            <a href={reserva.link_sala} target="_blank" rel="noopener noreferrer">
-              <Video aria-hidden />
-              Abrir a sala da reunião
-            </a>
-          </Button>
-          <p className="break-all text-sm text-muted-foreground">{reserva.link_sala}</p>
-        </div>
+        <LinkDaSala link={reserva.link_sala} />
       ) : (
         <p className="text-center text-base text-muted-foreground">
           O link da sala chega em instantes no seu e-mail.
@@ -594,6 +588,66 @@ function Confirmacao({
       <p className="text-center text-sm text-muted-foreground">
         Guarde este link: por ele você confere o seu agendamento. Precisa trocar o horário? Fale com
         o time da Legacy.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * O link da sala, para guardar: quem agenda não entra agora, entra no dia.
+ * Copiar é a ação principal; abrir a sala fica de lado, como atalho.
+ */
+function LinkDaSala({ link }: { link: string }) {
+  const [copiado, setCopiado] = React.useState(false);
+  const campo = React.useRef<HTMLInputElement>(null);
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiado(true);
+      window.setTimeout(() => setCopiado(false), 3000);
+    } catch {
+      // Sem acesso à área de transferência: deixa o link selecionado para copiar à mão.
+      campo.current?.select();
+    }
+  }
+
+  return (
+    <div className="space-y-4 rounded-2xl border border-primary/30 bg-primary/5 p-5 sm:p-6">
+      <div className="space-y-1 text-center">
+        <p className="text-lg font-semibold">Guarde o link da reunião</p>
+        <p className="text-base text-muted-foreground">
+          É por ele que você entra no dia e horário marcados.
+        </p>
+      </div>
+      <Input
+        ref={campo}
+        readOnly
+        value={link}
+        aria-label="Link da reunião"
+        onFocus={(e) => e.currentTarget.select()}
+        className="h-11 text-center text-sm"
+      />
+      <Button
+        type="button"
+        size="lg"
+        onClick={() => void copiar()}
+        className="h-12 w-full text-base"
+        aria-live="polite"
+      >
+        {copiado ? <Check aria-hidden /> : <Copy aria-hidden />}
+        {copiado ? 'Link copiado!' : 'Copiar link da reunião'}
+      </Button>
+      <p className="text-center text-sm">
+        <a
+          href={link}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          Abrir a sala
+          <ExternalLink className="size-3.5" aria-hidden />
+        </a>
       </p>
     </div>
   );

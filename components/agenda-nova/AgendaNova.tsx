@@ -6,10 +6,28 @@ import { useRouter } from 'next/navigation';
 // @ts-ignore
 import { tinykeys } from 'tinykeys';
 import Link from 'next/link';
-import { BarChart3, CalendarCheck, ChevronLeft, ChevronRight, Keyboard, Loader2, Menu, Plus, Rocket, Search, Settings } from 'lucide-react';
+import {
+  BarChart3,
+  CalendarCheck,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  Keyboard,
+  Loader2,
+  Menu,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Rocket,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { toast } from '@/components/ui/custom-toast';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
@@ -34,7 +52,16 @@ import { CriacaoRapida, DetalhesEvento, type Cliente } from './Cartoes';
 import { FormularioEvento, valoresIniciais, type Membro, type ModeloSerie, type ValoresEvento } from './FormularioEvento';
 import { DialogoAtalhos, DialogoCancelar, DialogoConflitos, DialogoEscopo } from './Dialogos';
 import { UltimaReuniaoDialog } from '@/components/resumo/UltimaReuniaoButton';
-import { passaNoFiltro, type FiltroTipo } from '@/lib/kickoff/evento';
+import {
+  GRUPOS_DE_CALENDARIO,
+  normalizarBusca,
+  passaNoTipo,
+  soEste,
+  textoDeBusca,
+  TIPOS_DE_REUNIAO,
+  tiposDisponiveis,
+  type TipoDeReuniao,
+} from '@/lib/agenda/filtros';
 import { KICKOFF_TIPO } from '@/lib/kickoff/regras';
 import { trocarHorarios } from '@/lib/agenda/troca';
 import type { SetorReuniao } from '@/lib/setorReuniao';
@@ -96,8 +123,12 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
   const [feriados, setFeriados] = React.useState<FeriadoDTO[]>([]);
   const [carregando, setCarregando] = React.useState(true);
   const [ocultos, setOcultos] = React.useState<Calendario[]>([]);
-  // Filtro visual dos kickoffs (só para quem gerencia): não muda a disponibilidade.
-  const [filtroTipo, setFiltroTipo] = React.useState<FiltroTipo>('todos');
+  // Filtro visual por tipo de reunião (KickOff Financeiro, Kickoffs Impulsão...): não muda a disponibilidade.
+  const [tipo, setTipo] = React.useState<TipoDeReuniao>('todas');
+  const [gruposFechados, setGruposFechados] = React.useState<string[]>([]);
+  const [lateralAberta, setLateralAberta] = React.useState(true);
+  const [executoresAbertos, setExecutoresAbertos] = React.useState(false);
+  const [buscaExecutor, setBuscaExecutor] = React.useState('');
   const [executoresExtras, setExecutoresExtras] = React.useState<string[]>([]);
   const [busca, setBusca] = React.useState('');
   const [selecionado, setSelecionado] = React.useState<string | null>(null);
@@ -134,7 +165,13 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     setVisao(salva && VISOES.includes(salva) ? salva : window.innerWidth < 640 ? 'lista' : 'semana');
     setOcultos(lerLocal<Calendario[]>('agenda-nova:ocultos', []));
     setExecutoresExtras(lerLocal<string[]>('agenda-nova:executores', []));
+    setTipo(lerLocal<TipoDeReuniao>('agenda-nova:tipo', 'todas'));
+    setGruposFechados(lerLocal<string[]>('agenda-nova:grupos-fechados', []));
+    setLateralAberta(lerLocal<boolean>('agenda-nova:lateral', true));
   }, []);
+  React.useEffect(() => gravarLocal('agenda-nova:tipo', tipo), [tipo]);
+  React.useEffect(() => gravarLocal('agenda-nova:grupos-fechados', gruposFechados), [gruposFechados]);
+  React.useEffect(() => gravarLocal('agenda-nova:lateral', lateralAberta), [lateralAberta]);
   React.useEffect(() => gravarLocal('agenda-nova:visao', visao), [visao]);
   React.useEffect(() => gravarLocal('agenda-nova:ocultos', ocultos), [ocultos]);
   React.useEffect(() => gravarLocal('agenda-nova:executores', executoresExtras), [executoresExtras]);
@@ -207,16 +244,27 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     [me.id],
   );
 
+  const calendariosDisponiveis = React.useMemo(
+    () => CALENDARIOS.filter((c) => c.id !== 'kickoff' || me.podeKickoff).map((c) => c.id),
+    [me.podeKickoff],
+  );
+  const tipos = React.useMemo(
+    () => tiposDisponiveis({ financeira: !!me.podeExecutoria || me.isAdmin || !me.sector, impulsao: me.podeKickoff }),
+    [me.podeExecutoria, me.isAdmin, me.sector, me.podeKickoff],
+  );
+  // Um tipo gravado que a pessoa não pode mais escolher vale como "Todas".
+  const tipoEfetivo: TipoDeReuniao = tipos.some((t) => t.id === tipo) ? tipo : 'todas';
+
   const visiveis = React.useMemo(() => {
-    const q = busca.trim().toLowerCase();
+    const q = normalizarBusca(busca);
     return eventos.filter(
       (e) =>
         !ocultos.includes(e.calendario) &&
-        (!me.podeKickoff || passaNoFiltro(e, filtroTipo)) &&
+        passaNoTipo(e, tipoEfetivo) &&
         !escondidosPendentes.has(e.id) &&
-        (!q || `${e.titulo} ${e.cliente ?? ''} ${e.rotulo ?? ''} ${e.executorNome ?? ''} ${e.turma ?? ''}`.toLowerCase().includes(q)),
+        (!q || textoDeBusca(e).includes(q)),
     );
-  }, [eventos, ocultos, escondidosPendentes, busca, me.podeKickoff, filtroTipo]);
+  }, [eventos, ocultos, escondidosPendentes, busca, tipoEfetivo]);
   const feriadosVisiveis = ocultos.includes('feriados') ? [] : feriados;
 
   const perguntarEscopo = (titulo: string) => new Promise<Escopo | null>((resolver) => setEscopo({ titulo, resolver }));
@@ -624,86 +672,160 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     );
   }
 
+  const tipoAtivo = TIPOS_DE_REUNIAO.find((t) => t.id === tipoEfetivo)!;
+  const ocultosVisiveis = ocultos.filter((c) => calendariosDisponiveis.includes(c));
+  const comFiltro = tipoEfetivo !== 'todas' || ocultosVisiveis.length > 0;
+  const limparFiltros = () => {
+    setTipo('todas');
+    setOcultos([]);
+  };
+  const alternarGrupo = (id: string) => setGruposFechados((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
+  const outrosExecutores = equipe.filter((m) => m.id !== me.id);
+  const qExecutor = normalizarBusca(buscaExecutor);
+  const executoresNaLista = qExecutor
+    ? outrosExecutores.filter((m) => normalizarBusca(m.name ?? '').includes(qExecutor))
+    : outrosExecutores;
+
   const lateral = (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Button className="h-11 w-full justify-start gap-2 rounded-2xl shadow-sm" onClick={novoAgora}>
         <Plus className="h-5 w-5" /> Criar
       </Button>
       <MiniCalendario cursor={cursor} hoje={hoje} diasVisiveis={visao === 'lista' ? [] : dias} onEscolher={(d) => irPara(d, visao === 'mes' ? 'dia' : undefined)} />
-      <div className="space-y-1">
-        <p className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Meus calendários</p>
-        {CALENDARIOS.filter((c) => c.id !== 'kickoff' || me.podeKickoff).map((c) => {
-          const on = !ocultos.includes(c.id);
-          return (
-            <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted">
-              <input
-                type="checkbox"
-                className="h-4 w-4"
-                style={{ accentColor: c.cor }}
-                checked={on}
-                onChange={() => setOcultos((o) => (on ? [...o, c.id] : o.filter((x) => x !== c.id)))}
-              />
-              {c.nome}
-            </label>
-          );
-        })}
-      </div>
-      {me.podeKickoff && (
-        <div className="space-y-1">
-          <p className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Mostrar</p>
-          <div className="flex rounded-lg border p-0.5" role="radiogroup" aria-label="Filtrar kickoffs">
-            {(
-              [
-                ['todos', 'Todos'],
-                ['comuns', 'Reuniões'],
-                ['kickoffs', 'Kickoffs'],
-              ] as const
-            ).map(([v, rotulo]) => (
+
+      {tipos.length > 1 && (
+        <section className="space-y-1" aria-labelledby="agenda-tipo">
+          <p id="agenda-tipo" className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Tipo de reunião
+          </p>
+          <div role="radiogroup" aria-labelledby="agenda-tipo" className="space-y-0.5">
+            {tipos.map((t) => (
               <button
-                key={v}
+                key={t.id}
                 type="button"
                 role="radio"
-                aria-checked={filtroTipo === v}
-                onClick={() => setFiltroTipo(v)}
+                aria-checked={tipoEfetivo === t.id}
+                onClick={() => setTipo(t.id)}
                 className={cn(
-                  'flex-1 rounded-md px-2 py-1 text-xs font-medium',
-                  filtroTipo === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted',
+                  'flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm',
+                  tipoEfetivo === t.id ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-muted',
                 )}
               >
-                {rotulo}
+                <span
+                  aria-hidden
+                  className={cn('h-2 w-2 shrink-0 rounded-full border', tipoEfetivo === t.id ? 'border-primary bg-primary' : 'border-muted-foreground/50')}
+                />
+                {t.nome}
               </button>
             ))}
           </div>
-          <p className="px-1 text-xs text-muted-foreground">Só muda o que aparece; a disponibilidade continua a mesma.</p>
-          {/* Entrada da seção, com o nome escrito: o foguete da barra sozinho passava despercebido. */}
-          <Link
-            href="/agenda/kickoffs"
-            className="mt-2 inline-flex items-center gap-1 rounded px-1 py-1 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          >
-            Gerenciar kickoffs
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-          </Link>
-        </div>
+        </section>
       )}
-      {me.isAdmin && equipe.length > 0 && (
-        <div className="space-y-1">
-          <p className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Outros executores</p>
-          <div className="max-h-56 space-y-0.5 overflow-y-auto">
-            {equipe
-              .filter((m) => m.id !== me.id)
-              .map((m) => (
-                <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4"
-                    checked={executoresExtras.includes(m.id)}
-                    onChange={(e) => setExecutoresExtras((x) => (e.target.checked ? [...x, m.id].slice(0, 29) : x.filter((i) => i !== m.id)))}
-                  />
-                  <span className="truncate">{m.name}</span>
-                </label>
-              ))}
-          </div>
+
+      <section className="space-y-1">
+        <div className="flex items-center justify-between px-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Calendários</p>
+          {ocultosVisiveis.length > 0 && (
+            <button type="button" onClick={() => setOcultos([])} className="text-xs font-medium text-primary hover:underline">
+              Mostrar todos
+            </button>
+          )}
         </div>
+        {GRUPOS_DE_CALENDARIO.map((g) => {
+          const doGrupo = CALENDARIOS.filter((c) => g.calendarios.includes(c.id) && calendariosDisponiveis.includes(c.id));
+          if (doGrupo.length === 0) return null;
+          const fechado = gruposFechados.includes(g.id);
+          const escondidos = doGrupo.filter((c) => ocultos.includes(c.id)).length;
+          return (
+            <div key={g.id}>
+              <button
+                type="button"
+                onClick={() => alternarGrupo(g.id)}
+                aria-expanded={!fechado}
+                className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', fechado && '-rotate-90')} aria-hidden />
+                {g.nome}
+                {escondidos > 0 && <span className="ml-auto text-[11px] font-normal">{escondidos} oculto{escondidos > 1 ? 's' : ''}</span>}
+              </button>
+              {!fechado &&
+                doGrupo.map((c) => {
+                  const on = !ocultos.includes(c.id);
+                  return (
+                    <div key={c.id} className="group flex items-center gap-2 rounded-md py-0.5 pl-5 pr-1 hover:bg-muted">
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 shrink-0"
+                          style={{ accentColor: c.cor }}
+                          checked={on}
+                          onChange={() => setOcultos((o) => (on ? [...o, c.id] : o.filter((x) => x !== c.id)))}
+                        />
+                        <span className="truncate">{c.nome}</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setOcultos(soEste(c.id, calendariosDisponiveis))}
+                        className="shrink-0 rounded px-1 text-[11px] font-medium text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                        aria-label={`Mostrar só ${c.nome}`}
+                      >
+                        Só este
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          );
+        })}
+      </section>
+
+      {me.isAdmin && outrosExecutores.length > 0 && (
+        <section className="space-y-1">
+          <button
+            type="button"
+            onClick={() => setExecutoresAbertos((a) => !a)}
+            aria-expanded={executoresAbertos}
+            className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', !executoresAbertos && '-rotate-90')} aria-hidden />
+            Outros executores
+            {executoresExtras.length > 0 && (
+              <span className="ml-auto rounded-full bg-primary/10 px-1.5 text-[11px] font-medium normal-case tracking-normal text-primary">
+                {executoresExtras.length}
+              </span>
+            )}
+          </button>
+          {executoresAbertos && (
+            <>
+              <Input
+                value={buscaExecutor}
+                onChange={(e) => setBuscaExecutor(e.target.value)}
+                placeholder="Buscar pessoa"
+                aria-label="Buscar executor"
+                className="h-8 text-sm"
+              />
+              <div className="max-h-56 space-y-0.5 overflow-y-auto">
+                {executoresNaLista.map((m) => (
+                  <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={executoresExtras.includes(m.id)}
+                      onChange={(e) => setExecutoresExtras((x) => (e.target.checked ? [...x, m.id].slice(0, 29) : x.filter((i) => i !== m.id)))}
+                    />
+                    <span className="truncate">{m.name}</span>
+                  </label>
+                ))}
+                {executoresNaLista.length === 0 && <p className="px-1 py-1 text-xs text-muted-foreground">Ninguém com esse nome.</p>}
+              </div>
+              {executoresExtras.length > 0 && (
+                <button type="button" onClick={() => setExecutoresExtras([])} className="px-1 text-xs font-medium text-primary hover:underline">
+                  Desmarcar todos
+                </button>
+              )}
+            </>
+          )}
+        </section>
       )}
     </div>
   );
@@ -714,6 +836,16 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
       <header className="flex flex-wrap items-center gap-2 border-b bg-card px-3 py-2 md:px-4">
         <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setLateralMobile(true)} aria-label="Calendários">
           <Menu className="h-5 w-5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden lg:inline-flex"
+          onClick={() => setLateralAberta((a) => !a)}
+          aria-label={lateralAberta ? "Esconder a lateral" : "Mostrar a lateral"}
+          aria-pressed={!lateralAberta}
+        >
+          {lateralAberta ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
         </Button>
         <Button variant="outline" size="sm" onClick={() => setCursor(hoje)}>
           Hoje
@@ -752,53 +884,64 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
             </button>
           ))}
         </div>
-        <Button variant="ghost" size="icon" className="hidden md:inline-flex" onClick={() => setAtalhos(true)} aria-label="Atalhos de teclado">
-          <Keyboard className="h-5 w-5" />
-        </Button>
-        {me.podeKickoff && (
-          <TooltipProvider delayDuration={200}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button asChild variant="ghost" size="icon" aria-label="Kickoffs Impulsão">
-                  <Link href="/agenda/kickoffs">
-                    <Rocket className="h-5 w-5" />
-                  </Link>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Kickoffs Impulsão</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-        {me.podeAgendamentos && (
-          <TooltipProvider delayDuration={200}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button asChild variant="ghost" size="icon" aria-label="Agendamentos pelo link">
-                  <Link href="/agenda/agendamentos">
-                    <CalendarCheck className="h-5 w-5" />
-                  </Link>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Agendamentos pelo link</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-        {me.isAdmin && (
-          <Button asChild variant="ghost" size="icon" aria-label="Painel da agenda">
-            <Link href="/agenda/painel">
-              <BarChart3 className="h-5 w-5" />
-            </Link>
-          </Button>
-        )}
-        <Button asChild variant="ghost" size="icon" aria-label="Configurações da agenda">
-          <Link href="/agenda/configuracoes">
-            <Settings className="h-5 w-5" />
-          </Link>
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="Mais opções da agenda">
+              <MoreHorizontal className="h-5 w-5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            {me.podeAgendamentos && (
+              <DropdownMenuItem asChild>
+                <Link href="/agenda/agendamentos">
+                  <CalendarCheck className="mr-2 h-4 w-4" /> Agendamentos pelo link
+                </Link>
+              </DropdownMenuItem>
+            )}
+            {me.podeKickoff && (
+              <DropdownMenuItem asChild>
+                <Link href="/agenda/kickoffs">
+                  <Rocket className="mr-2 h-4 w-4" /> Kickoffs Impulsão
+                </Link>
+              </DropdownMenuItem>
+            )}
+            {me.isAdmin && (
+              <DropdownMenuItem asChild>
+                <Link href="/agenda/painel">
+                  <BarChart3 className="mr-2 h-4 w-4" /> Painel da agenda
+                </Link>
+              </DropdownMenuItem>
+            )}
+            {(me.podeAgendamentos || me.podeKickoff || me.isAdmin) && <DropdownMenuSeparator />}
+            <DropdownMenuItem asChild>
+              <Link href="/agenda/configuracoes">
+                <Settings className="mr-2 h-4 w-4" /> Configurações
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem className="hidden md:flex" onSelect={() => setAtalhos(true)}>
+              <Keyboard className="mr-2 h-4 w-4" /> Atalhos de teclado
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </header>
 
+      {comFiltro && (
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-xs md:px-4" role="status">
+          <Filter className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+          {tipoEfetivo !== 'todas' && <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">{tipoAtivo.nome}</span>}
+          {ocultosVisiveis.length > 0 && (
+            <span className="text-muted-foreground">
+              {ocultosVisiveis.length} {ocultosVisiveis.length === 1 ? 'calendário oculto' : 'calendários ocultos'}
+            </span>
+          )}
+          <button type="button" onClick={limparFiltros} className="ml-auto inline-flex items-center gap-1 font-medium text-primary hover:underline">
+            <X className="h-3.5 w-3.5" aria-hidden /> Limpar filtros
+          </button>
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-64 shrink-0 overflow-y-auto border-r bg-card p-4 lg:block">{lateral}</aside>
+        {lateralAberta && <aside className="hidden w-64 shrink-0 overflow-y-auto border-r bg-card p-4 lg:block">{lateral}</aside>}
         <main className="min-h-0 min-w-0 flex-1">
           {visao === 'mes' ? (
             <VisaoMes
