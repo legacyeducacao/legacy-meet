@@ -20,6 +20,18 @@ export interface RoomMeta {
  */
 export const HOST_ATTRIBUTE = 'lm.host';
 
+/**
+ * Quem entrou na sala é anfitrião? Para o webhook participant_joined: no
+ * instante da entrada os atributos são os do token (o convidado só é admitido
+ * depois), então serve para marcar que a reunião começou. Não autoriza nada.
+ */
+export function anfitriaoNaSala(
+  p: { identity?: string; attributes?: Record<string, string> } | null | undefined,
+): boolean {
+  if (!p || (p.identity ?? '').startsWith('EG_')) return false;
+  return p.attributes?.[HOST_ATTRIBUTE] === '1';
+}
+
 export function parseRoomMeta(metadata: string | null | undefined): RoomMeta {
   if (!metadata) return {};
   try {

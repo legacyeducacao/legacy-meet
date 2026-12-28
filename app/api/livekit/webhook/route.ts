@@ -1,6 +1,7 @@
 import { WebhookReceiver } from 'livekit-server-sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import { metaKey, readJson, writeJson, type MeetingMeta } from '@/lib/recordings';
+import { anfitriaoNaSala } from '@/lib/cohosts';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { mergeParticipants } from '@/worker/lib/participants';
 
@@ -43,6 +44,17 @@ export async function POST(req: NextRequest) {
         meta.participants = mergeParticipants(meta.participants ?? [], [name]);
         meta.participantsUpdatedAt = new Date().toISOString();
         await writeJson(key, meta);
+      }
+      // Anfitrião entrou pelo link da sala, sem passar pelo "Iniciar" da agenda:
+      // a reunião começou do mesmo jeito. Sem isto ela ficava 'scheduled' para
+      // sempre (o room_finished só fecha quem está 'live') e o Plan a lia como falta.
+      if (roomName && anfitriaoNaSala(event.participant)) {
+        const { error } = await createAdminSupabase()
+          .from('meetings')
+          .update({ status: 'live', started_at: new Date().toISOString() })
+          .eq('room_name', roomName)
+          .eq('status', 'scheduled');
+        if (error) console.error('webhook livekit participant_joined:', error.message);
       }
     } else if (event.event === 'room_finished') {
       // Fecha o ciclo de vida da reunião: a sala esvaziou (departureTimeout) →
