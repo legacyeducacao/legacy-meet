@@ -264,7 +264,7 @@ O que mudou em relação ao desenho:
 - **Conferido sem gravar nada:** `agendamentos_das_empresas` e o painel devolvem as 11 empresas da carteira dela, todas em `sem_link`.
 - **Falta:**
   - levar o código desta branch para produção (as páginas `/agendar` e `/agenda/agendamentos` ainda não existem lá);
-  - conferir `KICKOFF_PUBLIC_BASE_URL` e `KICKOFF_ORIGEM_SECRET` no servidor;
+  - ~~conferir `KICKOFF_PUBLIC_BASE_URL` e `KICKOFF_ORIGEM_SECRET` no servidor~~: existem no EasyPanel (conferido em 28/12/2026; endereço `https://meet.legacyexecutoria.com.br`);
   - a Danielle configurar o expediente em Minha disponibilidade (hoje ela não tem nenhum, e vale o padrão do Meet, de segunda a sexta, das 8h às 12h e das 13h às 18h) e bloquear lá os compromissos que só estão no Google;
   - piloto com uma empresa.
 

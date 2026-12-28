@@ -34,7 +34,7 @@ Conferência só de leitura no banco de produção; nada foi alterado.
 
 **O que o teste de 16/11 mostrou:** criar sessão e série na agenda, gerar convite, agendar pelo link público, inscrever no Zoom e entrar pela página de entrada funcionaram com o Zoom real. O `registrant_id` do relatório do Zoom foi conferido com dados reais nesse dia (seção "Zoom E3").
 
-**Não confirmado:** as variáveis do servidor de produção (`MEET_KICKOFF_TENANT_ID`, `KICKOFF_PUBLIC_BASE_URL`, `KICKOFF_ORIGEM_SECRET`, `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET`). O app local também grava no banco de produção, então o teste de 16/11 não prova que o servidor está configurado. Conferir no EasyPanel antes de operar.
+**Variáveis do servidor de produção (EasyPanel), conferidas em 28/12/2026:** `MEET_KICKOFF_TENANT_ID`, `KICKOFF_PUBLIC_BASE_URL` (`https://meet.legacyexecutoria.com.br`) e `KICKOFF_ORIGEM_SECRET` existem. O tamanho da chave (32+) não foi conferido aqui. **Ainda não conferidas:** `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID` e `ZOOM_CLIENT_SECRET`. O app local também grava no banco de produção, então o teste de 16/11 não prova que o servidor está configurado.
 
 ## O que é o kickoff Impulsão
 
