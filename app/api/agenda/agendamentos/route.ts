@@ -5,6 +5,7 @@ import { gestorDeAgendamentos, responder } from '@/lib/agendamento/rota';
 import { gerenciaAgendamentos } from '@/lib/agendamento/equipeRegras';
 import { enderecoPublico } from '@/lib/kickoff/enderecoPublico';
 import { listTeamMembers } from '@/lib/meetingHosts';
+import { podeGerenciarKickoff } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,8 @@ export async function GET(req: NextRequest) {
       // O catálogo é de quem gerencia; o link, de quem gera.
       podeCriarTipo: gerencia,
       gerencia,
+      // KickOff Impulsão: convite para as sessões em grupo (Zoom), no mesmo modal.
+      podeKickoff: podeGerenciarKickoff(g.user),
       meId: g.user.id,
       equipe: gerencia ? (await listTeamMembers()).map((m) => ({ id: m.id, nome: m.name })) : [],
       endereco: e.ok ? { ok: true, base: e.base } : { ok: false, motivo: e.motivo },

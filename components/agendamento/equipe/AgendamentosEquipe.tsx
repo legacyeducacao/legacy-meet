@@ -48,12 +48,14 @@ import {
   GerarLinkDeAgendamento,
   seloDoTipo,
 } from '@/components/agenda-nova/GerarLinkDeAgendamento';
+import { KickoffsImpulsao } from '@/components/agenda-nova/kickoffs/KickoffsImpulsao';
 
 type Endereco = { ok: true; base: string } | { ok: false; motivo: string };
 interface Inicio {
   tipos: TipoDeAgendamento[];
   podeCriarTipo: boolean;
   gerencia: boolean;
+  podeKickoff?: boolean;
   meId: string;
   equipe: Array<{ id: string; nome: string }>;
   endereco: Endereco;
@@ -101,10 +103,12 @@ async function enviar(
  * bloqueado. Aqui: acompanhar as empresas de cada tipo e (quem gerencia) o
  * catálogo.
  */
+type Aba = 'empresas' | 'tipos' | 'impulsao';
+
 export function AgendamentosEquipe() {
   const [inicio, setInicio] = React.useState<Inicio | null>(null);
   const [erro, setErro] = React.useState('');
-  const [aba, setAba] = React.useState<'empresas' | 'tipos'>('empresas');
+  const [aba, setAba] = React.useState<Aba>('empresas');
   const [tipoId, setTipoId] = React.useState<string | null>(null);
   const [configurando, setConfigurando] = React.useState<string | null>(null);
   const [carteiraDe, setCarteiraDe] = React.useState<string>('');
@@ -115,15 +119,16 @@ export function AgendamentosEquipe() {
   React.useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get('tipo')) setTipoId(p.get('tipo'));
-    if (p.get('aba') === 'tipos') setAba('tipos');
+    const a = p.get('aba');
+    if (a === 'tipos' || a === 'impulsao') setAba(a);
     if (p.get('novo')) setCriando(true);
   }, []);
-  const mudarUrl = (tipo: string | null, novaAba: 'empresas' | 'tipos') => {
+  const mudarUrl = (tipo: string | null, novaAba: Aba) => {
     const url = new URL(window.location.href);
     url.searchParams.delete('novo');
     if (tipo) url.searchParams.set('tipo', tipo);
     else url.searchParams.delete('tipo');
-    if (novaAba === 'tipos') url.searchParams.set('aba', 'tipos');
+    if (novaAba !== 'empresas') url.searchParams.set('aba', novaAba);
     else url.searchParams.delete('aba');
     window.history.replaceState(null, '', url);
   };
@@ -131,7 +136,7 @@ export function AgendamentosEquipe() {
     setTipoId(id);
     mudarUrl(id, aba);
   };
-  const irPara = (a: 'empresas' | 'tipos') => {
+  const irPara = (a: Aba) => {
     setAba(a);
     setConfigurando(null);
     mudarUrl(tipoId, a);
@@ -197,13 +202,14 @@ export function AgendamentosEquipe() {
         </p>
       )}
 
-      {inicio && podeCatalogo && (
+      {inicio && (podeCatalogo || inicio.podeKickoff) && (
         <div role="tablist" aria-label="Seções" className="flex gap-1 border-b">
           {(
             [
               ['empresas', 'Empresas'],
-              ['tipos', 'Tipos de reunião'],
-            ] as const
+              ...(podeCatalogo ? ([['tipos', 'Tipos de reunião']] as const) : []),
+              ...(inicio.podeKickoff ? ([['impulsao', 'KickOff Impulsão']] as const) : []),
+            ] as ReadonlyArray<readonly [Aba, string]>
           ).map(([v, rotulo]) => (
             <button
               key={v}
@@ -296,6 +302,8 @@ export function AgendamentosEquipe() {
         </>
       )}
 
+      {inicio && aba === 'impulsao' && inicio.podeKickoff && <KickoffsImpulsao embutido />}
+
       {inicio && aba === 'tipos' && !emConfiguracao && (
         <ListaDeTipos
           tipos={tipos}
@@ -337,6 +345,7 @@ export function AgendamentosEquipe() {
           tipos={tipos}
           tipoInicial={tipo?.id}
           meId={inicio.meId}
+          podeKickoff={inicio.podeKickoff}
           gerencia={inicio.gerencia}
           equipe={inicio.equipe}
         />

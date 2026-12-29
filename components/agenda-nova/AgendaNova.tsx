@@ -22,7 +22,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Rocket,
   Search,
   Settings,
   X,
@@ -954,13 +953,6 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
                 </Link>
               </DropdownMenuItem>
             )}
-            {me.podeKickoff && (
-              <DropdownMenuItem asChild>
-                <Link href="/agenda/kickoffs">
-                  <Rocket className="mr-2 h-4 w-4" /> Kickoffs Impulsão
-                </Link>
-              </DropdownMenuItem>
-            )}
             {me.isAdmin && (
               <DropdownMenuItem asChild>
                 <Link href="/agenda/painel">
@@ -1063,6 +1055,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
         tipos={tiposDeAgendamento}
         tipoInicial={gerarLink?.tipoId}
         meId={me.id}
+        podeKickoff={me.podeKickoff}
         gerencia={linkGerencia.gerencia}
         equipe={linkGerencia.equipe}
       />

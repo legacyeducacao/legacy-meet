@@ -36,7 +36,8 @@ const COR_SITUACAO: Record<SituacaoSessao, string> = {
 };
 
 /** Seção "Kickoffs Impulsão": configuração, sessões da agenda e reservas das empresas. */
-export function KickoffsImpulsao() {
+/** embutido: dentro de "Links de agendamento" (sem o voltar e o título da página). */
+export function KickoffsImpulsao({ embutido = false }: { embutido?: boolean } = {}) {
   const [dados, setDados] = React.useState<RespostaKickoffs | null>(null);
   const [erro, setErro] = React.useState('');
   const [acao, setAcao] = React.useState<AcaoKickoff | null>(null);
@@ -70,11 +71,13 @@ export function KickoffsImpulsao() {
 
   return (
     <div className="space-y-6">
-      <Link href="/agenda" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> Voltar para a agenda
-      </Link>
+      {!embutido && (
+        <Link href="/agenda" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" /> Voltar para a agenda
+        </Link>
+      )}
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Kickoffs Impulsão</h1>
+        {!embutido && <h1 className="text-2xl font-bold tracking-tight">Kickoffs Impulsão</h1>}
         <p className="mt-1 text-sm text-muted-foreground">
           Sessões coletivas de kickoff, na mesma agenda das outras reuniões, e as empresas inscritas em cada uma. Para criar uma sessão: na agenda, Criar →
           Kickoff Impulsão.

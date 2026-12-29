@@ -34,6 +34,12 @@ type Gerado = {
 };
 export type Pessoa = { id: string; nome: string };
 
+/**
+ * O KickOff Impulsão entra no mesmo modal, mas por outro caminho: o convite
+ * leva às sessões em grupo (Zoom) e quem conduz é o anfitrião da sessão.
+ */
+export const IMPULSAO = 'impulsao';
+
 /** O selo do tipo: a etapa da casa que ele cumpre, ou "Geral". */
 export function seloDoTipo(t: Pick<TipoDeAgendamento, 'etapa'>): string {
   return t.etapa ? `Casa Financeira · ${nomeDaEtapa(t.etapa)}` : 'Geral';
@@ -51,6 +57,7 @@ export function GerarLinkDeAgendamento({
   tipos,
   tipoInicial,
   meId,
+  podeKickoff = false,
   gerencia = false,
   equipe = [],
 }: {
@@ -59,10 +66,13 @@ export function GerarLinkDeAgendamento({
   tipos: TipoDeAgendamento[];
   tipoInicial?: string | null;
   meId: string;
+  /** Quem gerencia kickoffs também gera o convite do KickOff Impulsão. */
+  podeKickoff?: boolean;
   gerencia?: boolean;
   equipe?: Pessoa[];
 }) {
   const ativos = tipos.filter((t) => t.ativo);
+  const opcoes = [...ativos.map((t) => t.id), ...(podeKickoff ? [IMPULSAO] : [])];
   const [tipoId, setTipoId] = React.useState<string | null>(null);
   const [conduz, setConduz] = React.useState(meId);
   const [termo, setTermo] = React.useState('');
@@ -73,11 +83,7 @@ export function GerarLinkDeAgendamento({
 
   React.useEffect(() => {
     if (!aberto) return;
-    setTipoId(
-      tipoInicial && ativos.some((t) => t.id === tipoInicial)
-        ? tipoInicial
-        : (ativos[0]?.id ?? null),
-    );
+    setTipoId(tipoInicial && opcoes.includes(tipoInicial) ? tipoInicial : (opcoes[0] ?? null));
     setConduz(meId);
     setTermo('');
     setAchadas(null);
@@ -115,6 +121,32 @@ export function GerarLinkDeAgendamento({
   const gerar = async (e: Empresa) => {
     if (!tipoId) return;
     setOcupado(e.id);
+    if (tipoId === IMPULSAO) {
+      const res = await fetch('/api/agenda/kickoffs/convites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'gerar', tenantId: e.id }),
+      });
+      setOcupado('');
+      if (!res.ok) {
+        toast.error('Não foi possível gerar o convite', {
+          description: (await res.text().catch(() => '')) || 'Tente de novo.',
+        });
+        return;
+      }
+      const { convite } = (await res.json()) as {
+        convite: { link: string; expira_em: string; reutilizado: boolean };
+      };
+      setGerado({
+        empresa: e.nome,
+        link: convite.link,
+        expiraEm: convite.expira_em,
+        reutilizado: convite.reutilizado,
+        conduz: 'quem conduz a sessão escolhida',
+      });
+      void copiar(convite.link);
+      return;
+    }
     const res = await fetch('/api/agenda/agendamentos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -139,6 +171,7 @@ export function GerarLinkDeAgendamento({
   };
 
   const tipo = ativos.find((t) => t.id === tipoId);
+  const impulsao = tipoId === IMPULSAO;
 
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && fechar()}>
@@ -151,7 +184,7 @@ export function GerarLinkDeAgendamento({
           </DialogDescription>
         </DialogHeader>
 
-        {ativos.length === 0 ? (
+        {opcoes.length === 0 ? (
           <div className="space-y-3 text-sm">
             <p className="text-muted-foreground">
               Ainda não há tipo de reunião ligado.{' '}
@@ -170,7 +203,7 @@ export function GerarLinkDeAgendamento({
             <p className="text-sm">
               {gerado.reutilizado ? 'Link em vigor de' : 'Link novo para'}{' '}
               <strong>{gerado.empresa}</strong>
-              {tipo ? ` · ${tipo.nome}` : ''}
+              {tipo ? ` · ${tipo.nome}` : impulsao ? ' · KickOff Impulsão' : ''}
               <span className="text-muted-foreground"> · conduz {gerado.conduz}</span>
             </p>
             <Input
@@ -198,7 +231,14 @@ export function GerarLinkDeAgendamento({
             <p className="text-xs text-muted-foreground">
               Vale até {new Date(gerado.expiraEm).toLocaleDateString('pt-BR')}. A situação de cada
               empresa fica em{' '}
-              <Link href={`/agenda/agendamentos?tipo=${tipoId}`} className="underline">
+              <Link
+                href={
+                  impulsao
+                    ? '/agenda/agendamentos?aba=impulsao'
+                    : `/agenda/agendamentos?tipo=${tipoId}`
+                }
+                className="underline"
+              >
                 Links de agendamento
               </Link>
               .
@@ -209,7 +249,7 @@ export function GerarLinkDeAgendamento({
           </div>
         ) : (
           <div className="space-y-4">
-            {ativos.length > 1 && (
+            {opcoes.length > 1 && (
               <div className="grid gap-1.5">
                 <Label htmlFor="gl-tipo">Tipo de reunião</Label>
                 <Select value={tipoId ?? undefined} onValueChange={setTipoId}>
@@ -222,11 +262,16 @@ export function GerarLinkDeAgendamento({
                         {t.nome} · {t.duracaoMin} min
                       </SelectItem>
                     ))}
+                    {podeKickoff && (
+                      <SelectItem value={IMPULSAO}>
+                        KickOff Impulsão · sessão em grupo (Zoom)
+                      </SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
             )}
-            {ativos.length === 1 && tipo && (
+            {opcoes.length === 1 && tipo && (
               <p className="text-sm">
                 <strong>{tipo.nome}</strong>{' '}
                 <span className="text-muted-foreground">
@@ -234,7 +279,13 @@ export function GerarLinkDeAgendamento({
                 </span>
               </p>
             )}
-            {gerencia && equipe.length > 0 && (
+            {impulsao && (
+              <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+                O cliente escolhe uma das sessões em grupo abertas do KickOff Impulsão, no Zoom.
+                Quem conduz é o anfitrião da sessão.
+              </p>
+            )}
+            {!impulsao && gerencia && equipe.length > 0 && (
               <div className="grid gap-1.5">
                 <Label htmlFor="gl-conduz">Quem conduz</Label>
                 <Select value={conduz} onValueChange={setConduz}>
