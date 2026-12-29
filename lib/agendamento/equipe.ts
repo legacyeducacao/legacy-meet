@@ -9,6 +9,7 @@ import { deleteCalendarEvent } from '@/lib/calendar';
 import { enderecoPublico } from '@/lib/kickoff/enderecoPublico';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import {
+  gerenciaAgendamentos,
   podeGerirTipo,
   validarMudancaDoTipo,
   validarTipoNovo,
@@ -77,11 +78,13 @@ interface LinhaTipo {
   uma_vez_por_empresa: boolean;
   validade_convite_dias: number;
   ativo: boolean;
+  casa?: string | null;
+  etapa_id?: number | null;
   host: { name: string | null } | { name: string | null }[] | null;
 }
 
 const COLUNAS_TIPO =
-  'id, codigo, nome, host_id, duracao_min, passo_min, antecedencia_horas, horizonte_dias, faixa_inicio, faixa_fim, titulo, gravar, transcrever, onboarding, uma_vez_por_empresa, validade_convite_dias, ativo, host:users!agenda_agendamento_tipos_host_id_fkey(name)';
+  'id, codigo, nome, host_id, duracao_min, passo_min, antecedencia_horas, horizonte_dias, faixa_inicio, faixa_fim, titulo, gravar, transcrever, onboarding, uma_vez_por_empresa, validade_convite_dias, ativo, casa, etapa_id, host:users!agenda_agendamento_tipos_host_id_fkey(name)';
 
 function tipoDaLinha(l: LinhaTipo): TipoDeAgendamento {
   const host = Array.isArray(l.host) ? l.host[0] : l.host;
@@ -104,6 +107,10 @@ function tipoDaLinha(l: LinhaTipo): TipoDeAgendamento {
     umaVezPorEmpresa: l.uma_vez_por_empresa,
     validadeConviteDias: l.validade_convite_dias,
     ativo: l.ativo,
+    etapa:
+      l.casa === 'financeira' && typeof l.etapa_id === 'number'
+        ? { casa: 'financeira', etapaId: l.etapa_id }
+        : null,
   };
 }
 
@@ -355,7 +362,11 @@ export async function salvarTipo(
 ): Promise<Resultado<TipoDeAgendamento>> {
   const t = await tipoQueGere(user, tipoId);
   if (!t.ok) return t;
-  const v = validarMudancaDoTipo(b, user.isAdmin);
+  const gerencia = gerenciaAgendamentos(user);
+  const v = validarMudancaDoTipo(b, {
+    gerencia,
+    umaVez: gerencia || (t.dados.hostId === user.id && !t.dados.etapa),
+  });
   if (!v.ok) return falhou(400, v.message);
   if (!Object.keys(v.dados).length) return { ok: true, dados: t.dados };
   const { data, error } = await createAdminSupabase()
@@ -368,13 +379,13 @@ export async function salvarTipo(
   return { ok: true, dados: tipoDaLinha(data as unknown as LinhaTipo) };
 }
 
-/** Cria um tipo (só admin). */
+/** Cria um tipo: o próprio (qualquer pessoa da equipe) ou de outra pessoa (quem gerencia). */
 export async function criarTipo(
   user: CurrentUser,
   b: Record<string, unknown>,
 ): Promise<Resultado<TipoDeAgendamento>> {
-  if (!user.isAdmin) return falhou(403, 'Só um admin cria tipos de agendamento');
-  const v = validarTipoNovo(b);
+  if (!user.isStaff) return falhou(403, 'Só a equipe cria agendamentos');
+  const v = validarTipoNovo(b, { usuarioId: user.id, gerencia: gerenciaAgendamentos(user) });
   if (!v.ok) return falhou(400, v.message);
   const { data, error } = await createAdminSupabase()
     .from('agenda_agendamento_tipos')
@@ -382,7 +393,11 @@ export async function criarTipo(
     .select(COLUNAS_TIPO)
     .single();
   if (error) {
-    if (error.code === '23505') return falhou(409, 'Já existe um tipo com este código.');
+    if (error.code === '23505')
+      return falhou(
+        409,
+        'Já existe um agendamento com este código ou ligado a esta etapa da casa.',
+      );
     return doBanco(error);
   }
   return { ok: true, dados: tipoDaLinha(data as unknown as LinhaTipo) };

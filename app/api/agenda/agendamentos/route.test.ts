@@ -129,17 +129,18 @@ beforeEach(() => {
 });
 
 describe('acesso à seção', () => {
-  it('quem conduz vê o seu tipo; equipe sem permissão e sem tipo não entra', async () => {
+  it('quem conduz vê o seu tipo; o resto da equipe entra para criar o seu; fora da equipe, não', async () => {
     state.user = mk({ id: DANI });
     const r = await get();
     expect(r.status).toBe(200);
     const j = await r.json();
     expect(j.tipos.map((t: { codigo: string }) => t.codigo)).toEqual(['kickoff_financeiro']);
-    expect(j.podeCriarTipo).toBe(false);
-    expect(j.equipe).toEqual([]);
+    expect(j).toMatchObject({ podeCriarTipo: true, gerencia: false, meId: DANI, equipe: [] });
 
     state.user = mk({ id: 'outro' });
-    expect((await get()).status).toBe(403);
+    const outro = await get();
+    expect(outro.status).toBe(200);
+    expect((await outro.json()).tipos).toEqual([]);
     state.user = mk({ id: DANI, isStaff: false });
     expect((await get()).status).toBe(403);
   });
@@ -149,6 +150,7 @@ describe('acesso à seção', () => {
     const j = await (await get()).json();
     expect(j).toMatchObject({
       podeCriarTipo: true,
+      gerencia: true,
       equipe: [{ id: DANI, nome: 'Danielle' }],
       endereco: { ok: true },
     });
@@ -170,12 +172,37 @@ describe('empresas do tipo', () => {
     state.user = mk({ id: DANI });
     const base = { da_carteira: true, inicio: null, fim: null, reuniao_id: null, link: null };
     state.respostaRpc.agenda_agendamento_painel = [
-      { ...base, tenant_id: 't1', empresa: 'Sem link', situacao: 'sem_link', reserva_id: null, pelo_link: false },
-      { ...base, tenant_id: 't2', empresa: 'Pela equipe', situacao: 'agendado', reserva_id: 'r2', pelo_link: false },
-      { ...base, tenant_id: 't3', empresa: 'Pelo link', situacao: 'agendado', reserva_id: 'r3', pelo_link: true },
+      {
+        ...base,
+        tenant_id: 't1',
+        empresa: 'Sem link',
+        situacao: 'sem_link',
+        reserva_id: null,
+        pelo_link: false,
+      },
+      {
+        ...base,
+        tenant_id: 't2',
+        empresa: 'Pela equipe',
+        situacao: 'agendado',
+        reserva_id: 'r2',
+        pelo_link: false,
+      },
+      {
+        ...base,
+        tenant_id: 't3',
+        empresa: 'Pelo link',
+        situacao: 'agendado',
+        reserva_id: 'r3',
+        pelo_link: true,
+      },
     ];
     const j = await (await get(`?tipo=${TIPO}`)).json();
-    expect(j.empresas.map((e: { peloLink: boolean | null }) => e.peloLink)).toEqual([null, false, true]);
+    expect(j.empresas.map((e: { peloLink: boolean | null }) => e.peloLink)).toEqual([
+      null,
+      false,
+      true,
+    ]);
   });
 });
 

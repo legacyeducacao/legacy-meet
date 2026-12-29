@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { corpo } from '@/lib/agenda/rota';
 import { acaoNoLink, cancelarAgendamento, painelDoTipo } from '@/lib/agendamento/equipe';
 import { gestorDeAgendamentos, responder } from '@/lib/agendamento/rota';
+import { gerenciaAgendamentos } from '@/lib/agendamento/equipeRegras';
 import { enderecoPublico } from '@/lib/kickoff/enderecoPublico';
 import { listTeamMembers } from '@/lib/meetingHosts';
 
@@ -18,13 +19,14 @@ export async function GET(req: NextRequest) {
   const tipo = req.nextUrl.searchParams.get('tipo');
   if (!tipo) {
     const e = enderecoPublico();
+    const gerencia = gerenciaAgendamentos(g.user);
     return NextResponse.json({
       tipos: g.tipos,
-      podeCriarTipo: g.user.isAdmin,
-      // Para o admin escolher quem conduz (criar tipo ou trocar).
-      equipe: g.user.isAdmin
-        ? (await listTeamMembers()).map((m) => ({ id: m.id, nome: m.name }))
-        : [],
+      // Toda a equipe cria o seu; quem gerencia escolhe quem conduz e liga à casa.
+      podeCriarTipo: true,
+      gerencia,
+      meId: g.user.id,
+      equipe: gerencia ? (await listTeamMembers()).map((m) => ({ id: m.id, nome: m.name })) : [],
       endereco: e.ok ? { ok: true, base: e.base } : { ok: false, motivo: e.motivo },
     });
   }
