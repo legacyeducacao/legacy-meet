@@ -14,11 +14,12 @@ export function PendenciasDoInicio() {
   const router = useRouter();
   return (
     // Sem pendências carregadas (ou sem acesso à agenda), o cartão não aparece vazio.
-    <Card className="py-4 [&:not(:has(section))]:hidden">
-      <CardContent className="px-4">
+    <Card className="py-4 lg:h-full lg:min-h-0 [&:not(:has(section))]:hidden">
+      <CardContent className="px-4 lg:min-h-0 lg:overflow-y-auto">
         <ParaVoceAgir
           tz={FUSO}
           versao={0}
+          abertos
           abrirReuniao={(r) =>
             router.push(`/agenda?${new URLSearchParams({ reuniao: r.id, inicio: r.inicio })}`)
           }

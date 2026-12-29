@@ -48,26 +48,29 @@ export interface DiaDaAgenda {
 }
 
 /**
- * As reuniões dos próximos dias (a partir de amanhã), agrupadas por dia, até
- * `limite` reuniões no total: preenche a coluna sem virar a agenda inteira.
+ * A semana em colunas (tela Início): `dias` dias a partir de hoje, cada um com
+ * as suas reuniões; hoje só o que ainda não terminou (a em andamento entra).
+ * Dias sem nada vêm vazios: a coluna mostra que o dia está livre.
  */
-export function proximosDias(
+export function semana(
   eventos: EventoDTO[],
   agora: Date,
   diaDe: (iso: string) => string,
-  limite = 8,
+  dias = 7,
 ): DiaDaAgenda[] {
-  const hojeYmd = diaDe(agora.toISOString());
-  const depois = eventos
-    .filter((e) => ativa(e) && diaDe(e.inicio) > hojeYmd)
-    .sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio))
-    .slice(0, limite);
-  const dias: DiaDaAgenda[] = [];
-  for (const e of depois) {
-    const d = diaDe(e.inicio);
-    const ultimo = dias[dias.length - 1];
-    if (ultimo?.dia === d) ultimo.eventos.push(e);
-    else dias.push({ dia: d, eventos: [e] });
+  const hoje = agendaDoDia(eventos, agora, diaDe).hoje;
+  const cols: DiaDaAgenda[] = [{ dia: diaDe(agora.toISOString()), eventos: hoje }];
+  // Meio-dia evita pular ou repetir dia na virada do horário.
+  const base = new Date(agora);
+  base.setUTCHours(15, 0, 0, 0);
+  for (let k = 1; k < dias; k++) {
+    const d = diaDe(new Date(base.getTime() + k * 86_400_000).toISOString());
+    cols.push({
+      dia: d,
+      eventos: eventos
+        .filter((e) => ativa(e) && diaDe(e.inicio) === d)
+        .sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio)),
+    });
   }
-  return dias;
+  return cols;
 }

@@ -37,10 +37,13 @@ export function ParaVoceAgir({
   tz,
   versao,
   abrirReuniao,
+  abertos = false,
 }: {
   tz: string;
   versao: number;
   abrirReuniao: (r: ReuniaoSemResultado, ancora: Ancora) => void;
+  /** Grupos já abertos (na tela Início, onde há espaço para a lista). */
+  abertos?: boolean;
 }) {
   const [p, setP] = React.useState<Pendencias | null>(null);
 
@@ -89,6 +92,7 @@ export function ParaVoceAgir({
             resto="nos últimos 7 dias"
             tz={tz}
             abrir={abrirReuniao}
+            abertoDeInicio={abertos}
           />
           <Grupo
             itens={semExecutora}
@@ -102,6 +106,7 @@ export function ParaVoceAgir({
             resto="nos próximos 60 dias"
             tz={tz}
             abrir={abrirReuniao}
+            abertoDeInicio={abertos}
           />
           <Grupo
             itens={semEtapa}
@@ -115,6 +120,7 @@ export function ParaVoceAgir({
             resto="nos últimos 7 dias"
             tz={tz}
             abrir={abrirReuniao}
+            abertoDeInicio={abertos}
           />
           {links > 0 && (
             <Link
@@ -145,6 +151,7 @@ function Grupo({
   resto,
   tz,
   abrir,
+  abertoDeInicio = false,
 }: {
   itens: ReuniaoSemResultado[];
   icone: React.ReactNode;
@@ -153,8 +160,9 @@ function Grupo({
   resto: string;
   tz: string;
   abrir: (r: ReuniaoSemResultado, ancora: Ancora) => void;
+  abertoDeInicio?: boolean;
 }) {
-  const [aberto, setAberto] = React.useState(false);
+  const [aberto, setAberto] = React.useState(abertoDeInicio);
   if (!itens.length) return null;
   return (
     <div>
