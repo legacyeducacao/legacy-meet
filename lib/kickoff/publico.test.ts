@@ -197,3 +197,18 @@ describe('porPeriodo', () => {
     expect(porPeriodo([])).toEqual([]);
   });
 });
+
+describe('proximosHorarios', () => {
+  it('pega os horários dos dias seguintes, em ordem, até o limite', async () => {
+    const { proximosHorarios } = await import('./publicoCalendario');
+    const s = (id: string, data: string) => ({ id, data });
+    const porData = new Map([
+      ['2027-01-07', [s('b', '2027-01-07')]],
+      ['2027-01-05', [s('a', '2027-01-05')]],
+      ['2027-01-12', [s('c', '2027-01-12'), s('d', '2027-01-12')]],
+    ]);
+    expect(proximosHorarios(porData, '2027-01-05', 2).map((x) => x.id)).toEqual(['b', 'c']);
+    expect(proximosHorarios(porData, '2027-01-12', 3)).toEqual([]);
+    expect(proximosHorarios(porData, '2027-01-01', 0)).toEqual([]);
+  });
+});

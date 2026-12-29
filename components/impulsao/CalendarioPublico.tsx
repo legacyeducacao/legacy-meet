@@ -23,6 +23,7 @@ import {
   numeroDoDia,
   podeNavegar,
   porPeriodo,
+  proximosHorarios,
   proximoDiaComHorario,
   rotuloDoMes,
   seteDias,
@@ -205,6 +206,10 @@ function VisaoMes({ porData, datas, limites, hoje, dia, onDia, escolhida, onEsco
         ) : (
           <SemHorarios texto="Escolha um dos dias destacados no calendário." datas={datas} depoisDe={dia} onDia={onDia} />
         )}
+        {/* Poucas sessões por dia (kickoff em grupo): os próximos horários já ficam à mão, sem caçar no calendário. */}
+        {!emGrade && horariosDoDia.length > 0 && (
+          <ProximosHorarios sessoes={proximosHorarios(porData, dia, Math.max(0, 4 - horariosDoDia.length))} escolhida={escolhida} onEscolher={onEscolher} />
+        )}
       </section>
     </div>
   );
@@ -289,6 +294,9 @@ function VisaoDia({ porData, datas, limites, hoje, dia, onDia, escolhida, onEsco
       ) : (
         <SemHorarios texto="Não há horários neste dia." datas={datas} depoisDe={dia} onDia={onDia} />
       )}
+      {!emGrade && doDia.length > 0 && (
+        <ProximosHorarios sessoes={proximosHorarios(porData, dia, Math.max(0, 4 - doDia.length))} escolhida={escolhida} onEscolher={onEscolher} />
+      )}
     </div>
   );
 }
@@ -371,6 +379,26 @@ function ListaDeHorarios({
   );
 }
 
+/** Os próximos horários depois do dia em foco, com a data em cada um. */
+function ProximosHorarios({ sessoes, escolhida, onEscolher }: { sessoes: SessaoPublica[]; escolhida: string | null; onEscolher: (s: SessaoPublica) => void }) {
+  const id = React.useId();
+  if (!sessoes.length) return null;
+  return (
+    <div className="space-y-2 border-t border-border pt-4">
+      <p id={id} className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        Próximos horários
+      </p>
+      <ul aria-labelledby={id} className="grid gap-2">
+        {sessoes.map((s) => (
+          <li key={s.id}>
+            <BotaoDeHorario sessao={s} ativo={s.id === escolhida} onEscolher={onEscolher} comData />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Horários em grade compacta, por período do dia (Manhã, Tarde, Noite). */
 function GradeDeHorarios({
   sessoes,
@@ -410,18 +438,41 @@ function BotaoDeHorario({
   ativo,
   onEscolher,
   compacto = false,
+  comData = false,
   className,
 }: {
   sessao: SessaoPublica;
   ativo: boolean;
   onEscolher: (s: SessaoPublica) => void;
   compacto?: boolean;
+  /** Mostra o dia antes do horário (lista de próximos horários, de vários dias). */
+  comData?: boolean;
   className?: string;
 }) {
   const base = 'border-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
   const cor = ativo ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-primary/30 bg-background hover:border-primary hover:bg-primary/5';
   const detalhe = ativo ? 'text-primary-foreground/85' : 'text-muted-foreground';
   const comVagas = React.useContext(ContextoDasVagas);
+
+  if (comData) {
+    // Uma linha só: dia, horário e vagas (lista de próximos horários, de vários dias).
+    return (
+      <button type="button" aria-pressed={ativo} onClick={() => onEscolher(s)} className={cn(base, cor, 'flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-4 py-2', className)}>
+        <span className="min-w-0">
+          <span className="sr-only">{dataPorExtenso(s.data)}, das </span>
+          <span aria-hidden className={cn('block text-sm font-medium', detalhe)}>
+            {DIAS_CURTOS[diaDaSemanaDe(s.data)]}, {diaMes(s.data)}
+          </span>
+          <span className="block whitespace-nowrap font-semibold tabular-nums">
+            {s.inicio}
+            {' às '}
+            {s.fim}
+          </span>
+        </span>
+        <span className={cn('shrink-0 text-sm', detalhe)}>{ativo ? <Check className="size-5" aria-label="Escolhido" /> : comVagas ? vagas(s.vagas) : null}</span>
+      </button>
+    );
+  }
 
   if (compacto) {
     return (

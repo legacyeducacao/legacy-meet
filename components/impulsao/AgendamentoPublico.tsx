@@ -440,16 +440,18 @@ function Formulario({
   return (
     <PainelDuplo lateral={<PainelDoAnfitriao pagina={pagina} anfitriao={anfitriao} duracao={duracao} convidando />}>
       <div ref={topo} className="scroll-mt-4 space-y-6">
-        <Etapas atual={naConfirmacao ? 'confirmar' : 'horario'} />
         <p className="sr-only" aria-live="polite">
           {sessao ? `Horário escolhido: ${dataPorExtenso(sessao.data)}, das ${sessao.inicio} às ${sessao.fim}.` : ''}
         </p>
 
         {naConfirmacao && sessao ? (
           <form onSubmit={confirmar} noValidate className="space-y-7">
-            <div className="space-y-1">
-              <Titulo ref={titulo}>Confirme seu agendamento</Titulo>
-              <p className="text-base text-muted-foreground">Confira o horário e diga quem vai participar.</p>
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+              <div className="space-y-1">
+                <Titulo ref={titulo}>Confirme seu agendamento</Titulo>
+                <p className="text-base text-muted-foreground">Confira o horário e diga quem vai participar.</p>
+              </div>
+              <Etapas atual="confirmar" />
             </div>
 
             <ResumoDoHorario pagina={pagina} sessao={sessao} onTrocar={() => irPara('horario')} />
@@ -514,9 +516,9 @@ function Formulario({
           </form>
         ) : (
           <>
-            <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
               <Titulo ref={titulo}>Agende seu kickoff</Titulo>
-              <p className="text-base text-muted-foreground">Escolha o melhor dia e horário para sua reunião.</p>
+              <Etapas atual="horario" />
             </div>
             {avisoDoHorario && <AvisoNaPagina texto={avisoDoHorario} />}
             <div aria-busy={atualizando} className={cn('transition-opacity', atualizando && 'pointer-events-none opacity-60')}>

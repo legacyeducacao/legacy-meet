@@ -142,6 +142,21 @@ export function apelidoDoDia(data: string, hoje: string): string | null {
   return null;
 }
 
+/**
+ * Próximos horários depois do dia em foco (dias seguintes, em ordem), até
+ * `limite`: com poucas sessões no mês, dá para escolher sem caçar dia a dia.
+ */
+export function proximosHorarios<T extends { data: string }>(porData: Map<string, T[]>, depoisDe: string, limite: number): T[] {
+  const out: T[] = [];
+  for (const data of [...porData.keys()].filter((d) => d > depoisDe).sort()) {
+    for (const s of porData.get(data) ?? []) {
+      if (out.length >= limite) return out;
+      out.push(s);
+    }
+  }
+  return out;
+}
+
 /** Horários do dia separados em Manhã (antes das 12h), Tarde (até 18h) e Noite; só os períodos com horário. */
 export function porPeriodo<T extends { inicio: string }>(sessoes: T[]): Array<{ periodo: 'Manhã' | 'Tarde' | 'Noite'; sessoes: T[] }> {
   const grupos = { Manhã: [] as T[], Tarde: [] as T[], Noite: [] as T[] };
