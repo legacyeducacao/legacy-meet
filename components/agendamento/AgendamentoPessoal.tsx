@@ -499,6 +499,7 @@ function Formulario({
               escolhida={escolhida}
               onEscolher={escolher}
               mostrarVagas={false}
+              emGrade
             />
           </div>
           {horario ? (

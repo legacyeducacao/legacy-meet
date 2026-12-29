@@ -184,3 +184,16 @@ describe('endereço oficial dos links (KICKOFF_PUBLIC_BASE_URL)', () => {
     );
   });
 });
+
+describe('porPeriodo', () => {
+  it('separa em Manhã, Tarde e Noite, na ordem, só com os períodos que têm horário', async () => {
+    const { porPeriodo } = await import('./publicoCalendario');
+    const s = (inicio: string) => ({ inicio });
+    expect(porPeriodo([s('08:00'), s('11:30'), s('12:00'), s('17:30')])).toEqual([
+      { periodo: 'Manhã', sessoes: [s('08:00'), s('11:30')] },
+      { periodo: 'Tarde', sessoes: [s('12:00'), s('17:30')] },
+    ]);
+    expect(porPeriodo([s('18:00')])).toEqual([{ periodo: 'Noite', sessoes: [s('18:00')] }]);
+    expect(porPeriodo([])).toEqual([]);
+  });
+});

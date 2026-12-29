@@ -142,6 +142,16 @@ export function apelidoDoDia(data: string, hoje: string): string | null {
   return null;
 }
 
+/** Horários do dia separados em Manhã (antes das 12h), Tarde (até 18h) e Noite; só os períodos com horário. */
+export function porPeriodo<T extends { inicio: string }>(sessoes: T[]): Array<{ periodo: 'Manhã' | 'Tarde' | 'Noite'; sessoes: T[] }> {
+  const grupos = { Manhã: [] as T[], Tarde: [] as T[], Noite: [] as T[] };
+  for (const s of sessoes) {
+    const h = Number(s.inicio.slice(0, 2));
+    grupos[h < 12 ? 'Manhã' : h < 18 ? 'Tarde' : 'Noite'].push(s);
+  }
+  return (['Manhã', 'Tarde', 'Noite'] as const).filter((p) => grupos[p].length).map((periodo) => ({ periodo, sessoes: grupos[periodo] }));
+}
+
 export function horarios(n: number): string {
   return n === 1 ? '1 horário' : `${n} horários`;
 }
