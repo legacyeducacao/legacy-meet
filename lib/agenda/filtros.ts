@@ -2,40 +2,95 @@
  * Filtros visuais da agenda. Só mudam o que aparece na tela, nunca a
  * disponibilidade.
  *
- * Os calendários separam pelo produto do cliente (Impulsão, Legado...) e têm
- * os Kickoffs Impulsão; o "tipo" separa pela etapa da casa Financeira que a
- * reunião cumpre. Os dois se combinam: dá para ver só os KickOffs Financeiros
- * do Legado.
+ * Dois eixos que se combinam:
+ *   - "Reuniões": o que a reunião é (os kickoffs e as etapas da casa
+ *     Financeira). Uma opção não engole a outra.
+ *   - Produto do cliente (Impulsão, Legado...) e as camadas (turmas, bloqueios,
+ *     feriados). As sessões de KickOff Impulsão contam como produto Impulsão.
  */
-import { nomeDaEtapa, type Calendario, type EventoDTO } from './tipos';
+import { KICKOFF_TIPO } from '@/lib/kickoff/regras';
+import { ETAPAS_DE_REUNIAO, nomeDaEtapa, type Calendario, type EventoDTO } from './tipos';
 
-export type TipoDeReuniao = 'todas' | 'kickoff_financeiro' | 'casa_financeira';
+export type TipoDeReuniao =
+  | 'todas'
+  | 'kickoffs'
+  | 'kickoff_financeiro'
+  | 'kickoff_impulsao'
+  | 'rotinas_financeira';
 
-export const TIPOS_DE_REUNIAO: Array<{ id: TipoDeReuniao; nome: string; financeira?: boolean }> = [
-  { id: 'todas', nome: 'Todas' },
-  { id: 'kickoff_financeiro', nome: 'KickOff Financeiro', financeira: true },
-  { id: 'casa_financeira', nome: 'Casa Financeira', financeira: true },
+export interface OpcaoDeReuniao {
+  id: TipoDeReuniao;
+  nome: string;
+  /** 1 = dentro de "Kickoffs". */
+  nivel: 0 | 1;
+  /** Cor do bloco na grade, quando a opção tem uma (ex.: KickOff Impulsão). */
+  cor?: string;
+  financeira?: boolean;
+  impulsao?: boolean;
+}
+
+const ROTINAS = ETAPAS_DE_REUNIAO.find((e) => e.casa === 'financeira' && e.etapaId === 6);
+
+export const TIPOS_DE_REUNIAO: OpcaoDeReuniao[] = [
+  { id: 'todas', nome: 'Todas', nivel: 0 },
+  { id: 'kickoffs', nome: 'Kickoffs', nivel: 0 },
+  { id: 'kickoff_financeiro', nome: 'Financeiro', nivel: 1, financeira: true },
+  { id: 'kickoff_impulsao', nome: 'Impulsão', nivel: 1, impulsao: true, cor: '#db2777' },
+  {
+    id: 'rotinas_financeira',
+    nome: ROTINAS?.nome ?? 'Reunião de rotinas e acordos',
+    nivel: 0,
+    financeira: true,
+  },
 ];
 
+/** Nome completo para o aviso de filtro ativo ("KickOff Financeiro"). */
+export function nomeDoFiltro(id: TipoDeReuniao): string {
+  const o = TIPOS_DE_REUNIAO.find((t) => t.id === id);
+  if (!o) return 'Todas';
+  return o.nivel === 1 ? `KickOff ${o.nome}` : o.nome;
+}
+
 /**
- * Os tipos que a pessoa pode escolher: os da Financeira, para a Executoria. Os
- * Kickoffs Impulsão não entram aqui: já têm o calendário próprio.
+ * As opções que a pessoa vê: as da Financeira para quem tem a Executoria; o
+ * KickOff Impulsão para quem vê as sessões. "Kickoffs" só aparece com algum
+ * kickoff dentro.
  */
-export function tiposDisponiveis(p: { financeira: boolean }) {
-  return TIPOS_DE_REUNIAO.filter((t) => !t.financeira || p.financeira);
+export function tiposDisponiveis(p: { financeira: boolean; impulsao: boolean }): OpcaoDeReuniao[] {
+  const ok = TIPOS_DE_REUNIAO.filter(
+    (t) => (!t.financeira || p.financeira) && (!t.impulsao || p.impulsao),
+  );
+  const temKickoff = ok.some((t) => t.nivel === 1);
+  return ok.filter((t) => t.id !== 'kickoffs' || temKickoff);
 }
 
 type ComTipo = Pick<EventoDTO, 'tipoEvento' | 'etapa'>;
 
+const ehKickoffFinanceiro = (ev: ComTipo) =>
+  ev.etapa?.casa === 'financeira' && ev.etapa.etapaId === 1;
+const ehKickoffImpulsao = (ev: ComTipo) => ev.tipoEvento === KICKOFF_TIPO;
+
 export function passaNoTipo(ev: ComTipo, tipo: TipoDeReuniao): boolean {
   switch (tipo) {
+    case 'kickoffs':
+      return ehKickoffFinanceiro(ev) || ehKickoffImpulsao(ev);
     case 'kickoff_financeiro':
-      return ev.etapa?.casa === 'financeira' && ev.etapa.etapaId === 1;
-    case 'casa_financeira':
-      return ev.etapa?.casa === 'financeira';
+      return ehKickoffFinanceiro(ev);
+    case 'kickoff_impulsao':
+      return ehKickoffImpulsao(ev);
+    case 'rotinas_financeira':
+      return ev.etapa?.casa === 'financeira' && ev.etapa.etapaId === ROTINAS?.etapaId;
     default:
       return true;
   }
+}
+
+/**
+ * O calendário que decide se o evento aparece: as sessões de KickOff Impulsão
+ * seguem o produto Impulsão (não têm mais caixa própria).
+ */
+export function calendarioDoFiltro(c: Calendario): Calendario {
+  return c === 'kickoff' ? 'impulsao' : c;
 }
 
 /** O selo curto do bloco na grade, para achar a reunião sem filtrar. */
@@ -64,15 +119,15 @@ export function normalizarBusca(q: string): string {
     .toLowerCase();
 }
 
-/** Os calendários da lateral, em grupos que abrem e fecham. */
+/** Os calendários da lateral: o produto do cliente e as camadas. */
 export const GRUPOS_DE_CALENDARIO: Array<{ id: string; nome: string; calendarios: Calendario[] }> =
   [
     {
-      id: 'reunioes',
-      nome: 'Reuniões',
-      calendarios: ['impulsao', 'legado', 'comercial', 'outros', 'kickoff'],
+      id: 'produto',
+      nome: 'Produto do cliente',
+      calendarios: ['impulsao', 'legado', 'comercial', 'outros'],
     },
-    { id: 'outros', nome: 'Turmas e pessoal', calendarios: ['turmas', 'bloqueios', 'feriados'] },
+    { id: 'camadas', nome: 'Mostrar também', calendarios: ['turmas', 'bloqueios', 'feriados'] },
   ];
 
 /** "Só este": esconde todos os outros calendários disponíveis. */

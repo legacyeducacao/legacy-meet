@@ -1,0 +1,56 @@
+/**
+ * "Para você agir": o que a coluna da agenda mostra no topo. Regras puras;
+ * a busca no banco está em /api/agenda/pendencias.
+ */
+
+/** Só a última semana: reunião mais antiga sem resultado vira ruído, não ação. */
+export const DIAS_SEM_RESULTADO = 7;
+
+export interface ReuniaoSemResultado {
+  id: string;
+  titulo: string;
+  cliente: string | null;
+  inicio: string;
+}
+
+export interface Pendencias {
+  semResultado: ReuniaoSemResultado[];
+  /** Links que precisam da pessoa (null: ela não usa links de agendamento). */
+  links: number | null;
+}
+
+export interface LinhaParaPendencia {
+  id: string;
+  title: string | null;
+  status: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string | null;
+  cliente: string | null;
+}
+
+/**
+ * Reuniões que já terminaram, ainda como "agendada": ninguém entrou na sala
+ * nem marcou no-show. Sessões de KickOff Impulsão ficam de fora (são no Zoom e
+ * a presença é por empresa). Da mais recente para a mais antiga.
+ */
+export function reunioesSemResultado(
+  linhas: LinhaParaPendencia[],
+  kickoffs: ReadonlySet<string>,
+  agora: Date,
+): ReuniaoSemResultado[] {
+  const limite = agora.getTime() - DIAS_SEM_RESULTADO * 86_400_000;
+  return linhas
+    .filter((l) => {
+      if (l.status !== 'scheduled' || kickoffs.has(l.id)) return false;
+      const inicio = Date.parse(l.scheduled_start_at);
+      const fim = l.scheduled_end_at ? Date.parse(l.scheduled_end_at) : inicio + 3_600_000;
+      return inicio >= limite && fim < agora.getTime();
+    })
+    .sort((a, b) => Date.parse(b.scheduled_start_at) - Date.parse(a.scheduled_start_at))
+    .map((l) => ({
+      id: l.id,
+      titulo: l.title?.trim() || 'Reunião',
+      cliente: l.cliente?.trim() || null,
+      inicio: new Date(l.scheduled_start_at).toISOString(),
+    }));
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   CalendarCheck,
@@ -76,6 +77,13 @@ export async function enviar(
 }
 
 type Pessoa = { id: string; nome: string };
+const FILTROS_DO_RESUMO: FiltroDoResumo[] = [
+  'todas',
+  'atencao',
+  'aguardando',
+  'agendados',
+  'realizados',
+];
 const TODOS = 'todos';
 
 /** Mensagem pronta para o WhatsApp, conforme o momento da empresa. */
@@ -172,9 +180,14 @@ export function Acompanhamento({
 }) {
   const [linhas, setLinhas] = React.useState<LinhaAcompanhada[] | null>(null);
   const [erro, setErro] = React.useState('');
-  const [filtro, setFiltro] = React.useState<FiltroDoResumo>('todas');
+  // A agenda abre aqui com ?filtro=atencao&de=eu ("Para você agir").
+  const params = useSearchParams();
+  const [filtro, setFiltro] = React.useState<FiltroDoResumo>(() => {
+    const f = params?.get('filtro');
+    return FILTROS_DO_RESUMO.includes(f as FiltroDoResumo) ? (f as FiltroDoResumo) : 'todas';
+  });
   const [tipo, setTipo] = React.useState(TODOS);
-  const [de, setDe] = React.useState(TODOS);
+  const [de, setDe] = React.useState(() => (params?.get('de') === 'eu' ? meId : TODOS));
   const [busca, setBusca] = React.useState('');
   const [aberta, setAberta] = React.useState<LinhaAcompanhada | null>(null);
   const agora = React.useMemo(() => new Date(), [linhas]); // eslint-disable-line react-hooks/exhaustive-deps

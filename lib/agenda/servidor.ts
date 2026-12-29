@@ -183,6 +183,8 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     linhas = [...linhas, ...novas.filter((l) => !vistos.has(l.id))];
   };
   const extras = ((coAnfitriao.data ?? []) as { meeting_id: string }[]).map((x) => x.meeting_id);
+  // Reuniões que são da pessoa (dona, anfitriã adicional ou do cliente dela na Financeira).
+  const daPessoa = new Set([...linhas.filter((l) => l.host_id === user.id).map((l) => l.id), ...extras]);
   if (extras.length) {
     const { data } = await base().in('id', extras.slice(0, 500));
     juntar((data ?? []) as unknown as LinhaReuniao[]);
@@ -191,6 +193,7 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
   if (clientesFinanceiro.length) {
     const { data } = await base().in('tenant_id', clientesFinanceiro.slice(0, 200));
     juntar((data ?? []) as unknown as LinhaReuniao[]);
+    for (const l of (data ?? []) as unknown as LinhaReuniao[]) daPessoa.add(l.id);
   }
 
   const ids = linhas.map((l) => l.id);
@@ -217,6 +220,8 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     .filter((l) => new Date(l.scheduled_end_at ?? l.scheduled_start_at).getTime() > de.getTime())
     .map((l) => {
       const ev = reuniaoParaEvento(l, user, rotulos.get(l.id));
+      // Agenda de colega: só para ver. Sem o link da sala (nem entrar, nem copiar).
+      if (!user.isAdmin && !daPessoa.has(l.id) && !ev.podeEditar && !ev.podeEditarEmAndamento) delete ev.roomName;
       const kickoff = kickoffs.get(l.id);
       if (kickoff) return marcarEventoKickoff(ev, kickoff, gerenciaKickoff);
       ev.etapa = etapas.get(l.id) ?? null;

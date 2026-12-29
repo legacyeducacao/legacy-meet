@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { KICKOFF_TIPO } from '@/lib/kickoff/regras';
 import {
+  calendarioDoFiltro,
+  nomeDoFiltro,
   normalizarBusca,
   passaNoTipo,
   seloDoEvento,
@@ -15,28 +17,59 @@ const impulsao = { tipoEvento: KICKOFF_TIPO, etapa: null };
 const comum = { etapa: null };
 
 describe('passaNoTipo', () => {
-  it('KickOff Financeiro é só a etapa 1; casa Financeira é qualquer etapa', () => {
-    expect([kf, rotinas, impulsao, comum].map((e) => passaNoTipo(e, 'kickoff_financeiro'))).toEqual(
-      [true, false, false, false],
-    );
-    expect([kf, rotinas, impulsao, comum].map((e) => passaNoTipo(e, 'casa_financeira'))).toEqual([
+  const todos = [kf, rotinas, impulsao, comum];
+  it('cada opção pega só o que é dela; Kickoffs junta os dois kickoffs', () => {
+    expect(todos.map((e) => passaNoTipo(e, 'kickoff_financeiro'))).toEqual([
       true,
+      false,
+      false,
+      false,
+    ]);
+    expect(todos.map((e) => passaNoTipo(e, 'kickoff_impulsao'))).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(todos.map((e) => passaNoTipo(e, 'kickoffs'))).toEqual([true, false, true, false]);
+    expect(todos.map((e) => passaNoTipo(e, 'rotinas_financeira'))).toEqual([
+      false,
       true,
       false,
       false,
     ]);
-    expect([kf, rotinas, impulsao, comum].every((e) => passaNoTipo(e, 'todas'))).toBe(true);
+    expect(todos.every((e) => passaNoTipo(e, 'todas'))).toBe(true);
   });
 });
 
 describe('tiposDisponiveis', () => {
-  it('a Financeira só para a Executoria; os Kickoffs Impulsão ficam no calendário', () => {
-    expect(tiposDisponiveis({ financeira: true }).map((t) => t.id)).toEqual([
+  const ids = (p: { financeira: boolean; impulsao: boolean }) =>
+    tiposDisponiveis(p).map((t) => t.id);
+  it('a Financeira para a Executoria; o Impulsão para quem vê as sessões', () => {
+    expect(ids({ financeira: true, impulsao: true })).toEqual([
       'todas',
+      'kickoffs',
       'kickoff_financeiro',
-      'casa_financeira',
+      'kickoff_impulsao',
+      'rotinas_financeira',
     ]);
-    expect(tiposDisponiveis({ financeira: false }).map((t) => t.id)).toEqual(['todas']);
+    expect(ids({ financeira: false, impulsao: true })).toEqual([
+      'todas',
+      'kickoffs',
+      'kickoff_impulsao',
+    ]);
+    expect(ids({ financeira: false, impulsao: false })).toEqual(['todas']);
+  });
+  it('o aviso de filtro usa o nome completo', () => {
+    expect(nomeDoFiltro('kickoff_financeiro')).toBe('KickOff Financeiro');
+    expect(nomeDoFiltro('rotinas_financeira')).toBe('Reunião de rotinas e acordos');
+  });
+});
+
+describe('calendarioDoFiltro', () => {
+  it('as sessões de KickOff Impulsão seguem o produto Impulsão', () => {
+    expect(calendarioDoFiltro('kickoff')).toBe('impulsao');
+    expect(calendarioDoFiltro('legado')).toBe('legado');
   });
 });
 
