@@ -735,6 +735,16 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     irPara(localYmd(new Date(r.inicio), tz), visao === 'lista' ? undefined : 'dia');
     setAbrirAoCarregar({ id: r.id, ancora });
   };
+  // Vindo de outra tela (ex.: Início › Para você agir): /agenda?reuniao=<id>&inicio=<iso>
+  React.useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get('reuniao');
+    const inicio = q.get('inicio');
+    if (!id || !inicio || Number.isNaN(Date.parse(inicio))) return;
+    abrirPendencia({ id, inicio, titulo: '', cliente: null }, { x: window.innerWidth / 2, y: window.innerHeight / 3 });
+    window.history.replaceState(null, '', window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   React.useEffect(() => {
     if (!abrirAoCarregar) return;
     const ev = eventos.find((e) => e.id === abrirAoCarregar.id);

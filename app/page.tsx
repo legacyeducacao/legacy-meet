@@ -16,6 +16,8 @@ import { OnboardingSwitch } from '@/components/OnboardingSwitch';
 import { RestritaSwitch } from '@/components/RestritaSwitch';
 import { ROTULO_SETOR, type SetorReuniao } from '@/lib/setorReuniao';
 import { HojeNaAgenda } from '@/components/inicio/HojeNaAgenda';
+import { PendenciasDoInicio } from '@/components/inicio/PendenciasDoInicio';
+import { cn } from '@/lib/utils';
 
 const FUSO = 'America/Sao_Paulo';
 /** "terça-feira, 29 de dezembro" */
@@ -45,6 +47,8 @@ export default function Page() {
   const [meSector, setMeSector] = useState<string | null>(null);
   const [meNome, setMeNome] = useState<string | null>(null);
   const [hoje, setHoje] = useState('');
+  // Quem não tem a agenda (403): a tela volta a ser só o formulário.
+  const [semAgenda, setSemAgenda] = useState(false);
   useEffect(() => setHoje(hojePorExtenso()), []);
 
   useEffect(() => {
@@ -158,15 +162,22 @@ export default function Page() {
 
   return (
     <AppShell>
-      <div className="mx-auto w-full max-w-7xl">
+      <div className={cn('mx-auto w-full', semAgenda ? 'max-w-3xl' : 'max-w-[1760px]')}>
         <PageHeader
           title={meNome ? `Olá, ${meNome}!` : 'Seja bem-vindo!'}
           subtitle={hoje ? hoje.charAt(0).toUpperCase() + hoje.slice(1) : 'Crie uma reunião da Legacy.'}
-          className="mb-6 animate-in-fade"
+          className="mb-5 animate-in-fade"
         />
 
         {/* No navegador: a nova reunião à esquerda e o dia à direita; no celular, um embaixo do outro. */}
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <div
+          className={cn(
+            'grid items-start gap-6',
+            !semAgenda &&
+              'lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1.25fr)_minmax(26rem,1fr)]',
+          )}
+        >
+        <div className="space-y-6">
         <Card className="animate-in-fade stagger-1">
           <CardHeader>
             <CardTitle>Nova reunião</CardTitle>
@@ -270,9 +281,17 @@ export default function Page() {
             </form>
           </CardContent>
         </Card>
-        <div className="animate-in-fade stagger-2 lg:sticky lg:top-6">
-          <HojeNaAgenda />
+        {!semAgenda && (
+          <div className="animate-in-fade stagger-3">
+            <PendenciasDoInicio />
+          </div>
+        )}
         </div>
+        {!semAgenda && (
+          <div className="animate-in-fade stagger-2 lg:sticky lg:top-6">
+            <HojeNaAgenda aoFicarIndisponivel={() => setSemAgenda(true)} />
+          </div>
+        )}
         </div>
       </div>
     </AppShell>

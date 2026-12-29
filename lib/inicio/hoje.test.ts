@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EventoDTO } from '@/lib/agenda/tipos';
-import { agendaDoDia, podeEntrar } from './hoje';
+import { agendaDoDia, podeEntrar, proximosDias } from './hoje';
 
 const ev = (id: string, inicio: string, fim: string, o: Partial<EventoDTO> = {}): EventoDTO => ({
   id,
@@ -72,5 +72,29 @@ describe('podeEntrar', () => {
         agora,
       ),
     ).toBe(false);
+  });
+});
+
+describe('proximosDias', () => {
+  it('a partir de amanhã, agrupado por dia, até o limite', () => {
+    const r = proximosDias(
+      [
+        ev('hoje', '2026-12-29T18:00:00.000Z', '2026-12-29T19:00:00.000Z'),
+        ev('b', '2026-12-30T14:00:00.000Z', '2026-12-30T15:00:00.000Z'),
+        ev('a', '2026-12-30T12:00:00.000Z', '2026-12-30T13:00:00.000Z'),
+        ev('cancelada', '2026-12-30T16:00:00.000Z', '2026-12-30T17:00:00.000Z', {
+          status: 'canceled',
+        }),
+        ev('c', '2027-01-02T12:00:00.000Z', '2027-01-02T13:00:00.000Z'),
+        ev('fora', '2027-01-03T12:00:00.000Z', '2027-01-03T13:00:00.000Z'),
+      ],
+      agora,
+      dia,
+      3,
+    );
+    expect(r.map((d) => [d.dia, d.eventos.map((e) => e.id)])).toEqual([
+      ['2026-12-30', ['a', 'b']],
+      ['2027-01-02', ['c']],
+    ]);
   });
 });
