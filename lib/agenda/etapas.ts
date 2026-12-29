@@ -12,7 +12,9 @@ import { createAdminSupabase } from '@/lib/supabase/admin';
 import { ETAPAS_DE_REUNIAO, type EtapaDaReuniao } from './tipos';
 
 /** Etapa de cada reunião pedida (as sem etapa ficam de fora). */
-export async function etapasDasReunioes(ids: readonly string[]): Promise<Map<string, EtapaDaReuniao>> {
+export async function etapasDasReunioes(
+  ids: readonly string[],
+): Promise<Map<string, EtapaDaReuniao>> {
   const out = new Map<string, EtapaDaReuniao>();
   const admin = createAdminSupabase();
   for (let i = 0; i < ids.length; i += 200) {
@@ -22,7 +24,31 @@ export async function etapasDasReunioes(ids: readonly string[]): Promise<Map<str
       .in('meeting_id', ids.slice(i, i + 200));
     if (error) return out;
     for (const e of (data ?? []) as Array<{ meeting_id: string; casa: string; etapa_id: number }>) {
-      if (e.casa === 'financeira') out.set(e.meeting_id, { casa: 'financeira', etapaId: e.etapa_id });
+      if (e.casa === 'financeira')
+        out.set(e.meeting_id, { casa: 'financeira', etapaId: e.etapa_id });
+    }
+  }
+  return out;
+}
+
+/** Código do tipo de agendamento de cada reunião marcada pelo link (ex.: kickoff_legado_x7k2). */
+export async function codigosDoAgendamento(ids: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const admin = createAdminSupabase();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await admin
+      .from('agenda_agendamento_reservas')
+      .select('meeting_id, agenda_agendamento_tipos(codigo)')
+      .in('meeting_id', ids.slice(i, i + 200));
+    if (error) return out;
+    for (const r of (data ?? []) as unknown as Array<{
+      meeting_id: string;
+      agenda_agendamento_tipos: { codigo: string | null } | { codigo: string | null }[] | null;
+    }>) {
+      const t = Array.isArray(r.agenda_agendamento_tipos)
+        ? r.agenda_agendamento_tipos[0]
+        : r.agenda_agendamento_tipos;
+      if (t?.codigo) out.set(r.meeting_id, t.codigo);
     }
   }
   return out;
@@ -32,7 +58,9 @@ export async function etapasDasReunioes(ids: readonly string[]): Promise<Map<str
  * Empresas com a casa Financeira ligada no Plan, com quem responde por ela
  * (executora e coordenadora financeiras). Empresa fora do mapa = casa desligada.
  */
-export async function responsaveisDaCasaFinanceira(tenantIds: readonly string[]): Promise<Map<string, Set<string>>> {
+export async function responsaveisDaCasaFinanceira(
+  tenantIds: readonly string[],
+): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   const unicos = [...new Set(tenantIds.filter(Boolean))];
   const admin = createAdminSupabase();
@@ -49,7 +77,12 @@ export async function responsaveisDaCasaFinanceira(tenantIds: readonly string[])
       coordenador_financeiro_id: string | null;
     }>) {
       if (!c.casa_financeira_ativa) continue;
-      out.set(c.id, new Set([c.executor_financeiro_id, c.coordenador_financeiro_id].filter((x): x is string => !!x)));
+      out.set(
+        c.id,
+        new Set(
+          [c.executor_financeiro_id, c.coordenador_financeiro_id].filter((x): x is string => !!x),
+        ),
+      );
     }
   }
   return out;

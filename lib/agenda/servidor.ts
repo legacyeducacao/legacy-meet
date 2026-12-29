@@ -26,7 +26,8 @@ import { funcaoParaSetor } from '@/lib/comercial/funcao';
 import { editavelEmAndamento, podeAlterarReuniao } from './regras';
 import type { Calendario, EventoDTO, FeriadoDTO, StatusReuniao } from './tipos';
 import { sessaoParaEvento, type LinhaSessaoTurma } from './turmas';
-import { etapasDasReunioes, responsaveisDaCasaFinanceira } from './etapas';
+import { codigosDoAgendamento, etapasDasReunioes, responsaveisDaCasaFinanceira } from './etapas';
+import { ehKickoffLegado } from './filtros';
 
 export const FUSO = 'America/Sao_Paulo';
 
@@ -210,10 +211,11 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     }
   }
   // Sessões de kickoff do Impulsão (reuniões marcadas em agenda_kickoff_sessoes).
-  const [kickoffs, etapas, casaFinanceira] = await Promise.all([
+  const [kickoffs, etapas, casaFinanceira, codigos] = await Promise.all([
     sessoesDeKickoff(ids),
     etapasDasReunioes(ids),
     responsaveisDaCasaFinanceira(linhas.map((l) => l.tenant_id ?? '')),
+    codigosDoAgendamento(ids),
   ]);
   const gerenciaKickoff = podeGerenciarKickoff({ isStaff: user.isStaff ?? false, isAdmin: user.isAdmin, capacidades: user.capacidades });
   return linhas
@@ -226,6 +228,12 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
       if (kickoff) return marcarEventoKickoff(ev, kickoff, gerenciaKickoff);
       ev.etapa = etapas.get(l.id) ?? null;
       const responsaveis = l.tenant_id ? casaFinanceira.get(l.tenant_id) : undefined;
+      ev.kickoffLegado = ehKickoffLegado({
+        titulo: l.title,
+        produto: l.client_tenants?.produto,
+        codigo: codigos.get(l.id),
+        daFinanceira: !!ev.etapa || (!!responsaveis && responsaveis.has(l.host_id)),
+      });
       ev.podeMarcarEtapa =
         ev.setor === 'executoria' &&
         !!responsaveis &&

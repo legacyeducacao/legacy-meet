@@ -14,6 +14,7 @@ import { ETAPAS_DE_REUNIAO, nomeDaEtapa, type Calendario, type EventoDTO } from 
 export type TipoDeReuniao =
   | 'todas'
   | 'kickoffs'
+  | 'kickoff_legado'
   | 'kickoff_financeiro'
   | 'kickoff_impulsao'
   | 'rotinas_financeira';
@@ -34,6 +35,7 @@ const ROTINAS = ETAPAS_DE_REUNIAO.find((e) => e.casa === 'financeira' && e.etapa
 export const TIPOS_DE_REUNIAO: OpcaoDeReuniao[] = [
   { id: 'todas', nome: 'Todas', nivel: 0 },
   { id: 'kickoffs', nome: 'Kickoffs', nivel: 0 },
+  { id: 'kickoff_legado', nome: 'Legado', nivel: 1 },
   { id: 'kickoff_financeiro', nome: 'Financeiro', nivel: 1, financeira: true },
   { id: 'kickoff_impulsao', nome: 'Impulsão', nivel: 1, impulsao: true, cor: '#db2777' },
   {
@@ -64,7 +66,7 @@ export function tiposDisponiveis(p: { financeira: boolean; impulsao: boolean }):
   return ok.filter((t) => t.id !== 'kickoffs' || temKickoff);
 }
 
-type ComTipo = Pick<EventoDTO, 'tipoEvento' | 'etapa'>;
+type ComTipo = Pick<EventoDTO, 'tipoEvento' | 'etapa' | 'kickoffLegado'>;
 
 const ehKickoffFinanceiro = (ev: ComTipo) =>
   ev.etapa?.casa === 'financeira' && ev.etapa.etapaId === 1;
@@ -73,7 +75,9 @@ const ehKickoffImpulsao = (ev: ComTipo) => ev.tipoEvento === KICKOFF_TIPO;
 export function passaNoTipo(ev: ComTipo, tipo: TipoDeReuniao): boolean {
   switch (tipo) {
     case 'kickoffs':
-      return ehKickoffFinanceiro(ev) || ehKickoffImpulsao(ev);
+      return !!ev.kickoffLegado || ehKickoffFinanceiro(ev) || ehKickoffImpulsao(ev);
+    case 'kickoff_legado':
+      return !!ev.kickoffLegado;
     case 'kickoff_financeiro':
       return ehKickoffFinanceiro(ev);
     case 'kickoff_impulsao':
@@ -83,6 +87,22 @@ export function passaNoTipo(ev: ComTipo, tipo: TipoDeReuniao): boolean {
     default:
       return true;
   }
+}
+
+/**
+ * KickOff Legado (a mesma regra da esteira do Plan): cliente do Legado, com
+ * "kick" no título ou marcado pelo tipo KickOff Legado (código kickoff_legado*,
+ * ou o antigo kickoff_gestao*). O da Financeira (etapa marcada ou conduzido pela
+ * dupla financeira) não conta.
+ */
+export function ehKickoffLegado(r: {
+  titulo: string | null | undefined;
+  produto: string | null | undefined;
+  codigo?: string | null;
+  daFinanceira: boolean;
+}): boolean {
+  if (!r.produto?.startsWith('legado') || r.daFinanceira) return false;
+  return /kick/i.test(r.titulo ?? '') || /^kickoff_(legado|gestao)/.test(r.codigo ?? '');
 }
 
 /**
