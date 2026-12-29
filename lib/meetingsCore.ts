@@ -45,6 +45,39 @@ export interface CriarReunioesInput {
   googleAgenda?: boolean;
 }
 
+/**
+ * Quem da empresa cliente recebe o convite do Google: o e-mail da empresa ou,
+ * sem ele, os usuários CLIENT dela.
+ */
+export async function emailsDaEmpresa(tenantId: string): Promise<string[]> {
+  const admin = createAdminSupabase();
+  const { data: tenant } = await admin.from('client_tenants').select('email').eq('id', tenantId).maybeSingle();
+  if (tenant?.email) return [tenant.email as string];
+  const { data: clientUsers } = await admin.from('users').select('email').eq('tenant_id', tenantId).eq('role', 'CLIENT');
+  return ((clientUsers ?? []) as { email: string | null }[]).map((u) => u.email ?? '').filter(Boolean);
+}
+
+/**
+ * Uma segunda tentativa quando o Google recusa por algo passageiro (limite de
+ * uso 429 ou erro 5xx do lado dele). Outros erros não se repetem.
+ */
+export async function comNovaTentativa<T>(fn: () => Promise<T>, esperaMs = 3000): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    const status = Number(/_failed (\d{3})/.exec(e instanceof Error ? e.message : '')?.[1]);
+    if (!(status === 429 || status >= 500)) throw e;
+    await new Promise((r) => setTimeout(r, esperaMs));
+    return fn();
+  }
+}
+
+/** Descrição do evento do Google, com o link da sala. */
+export function descricaoDoEvento(roomName: string): string {
+  const base = (process.env.APP_BASE_URL || '').replace(/\/$/, '');
+  return base ? `Reunião Legacy Meet.\nLink: ${base}/rooms/${roomName}` : 'Reunião Legacy Meet.';
+}
+
 export type CriarReunioesResult =
   | { ok: true; ids: string[]; roomNames: string[] }
   | { ok: false; status: number; message: string };
@@ -114,28 +147,12 @@ export async function criarReunioes(i: CriarReunioesInput): Promise<CriarReunioe
     if (i.hostEmail) attendees.push(i.hostEmail);
     for (const m of i.team) if (i.coHostIds.includes(m.id) && m.email) attendees.push(m.email);
     attendees.push(...i.guestEmails);
-    if (i.sector === 'executoria') {
-      const { data: tenant } = await admin.from('client_tenants').select('email').eq('id', i.tenantId).maybeSingle();
-      if (tenant?.email) {
-        attendees.push(tenant.email as string);
-      } else {
-        // fallback: e-mails dos usuários CLIENT do tenant
-        const { data: clientUsers } = await admin
-          .from('users')
-          .select('email')
-          .eq('tenant_id', i.tenantId)
-          .eq('role', 'CLIENT');
-        for (const u of (clientUsers ?? []) as { email: string | null }[]) {
-          if (u.email) attendees.push(u.email);
-        }
-      }
-    }
+    if (i.sector === 'executoria') attendees.push(...(await emailsDaEmpresa(i.tenantId)));
   } catch (e) {
     console.error('[reunioes] falha ao resolver convidados do Calendar:', e);
   }
 
   if (attendees.length > 0) {
-    const base = (process.env.APP_BASE_URL || '').replace(/\/$/, '');
     emSegundoPlano(async () => {
       for (let k = 0; k < i.ocorrencias.length; k++) {
         try {
@@ -147,13 +164,13 @@ export async function criarReunioes(i: CriarReunioesInput): Promise<CriarReunioe
             .eq('id', ids[k])
             .maybeSingle();
           if (!current || current.status !== 'scheduled') continue;
-          const eventId = await createCalendarEvent({
+          const eventId = await comNovaTentativa(() => createCalendarEvent({
             summary: tituloDe(k),
-            description: base ? `Reunião Legacy Meet.\nLink: ${base}/rooms/${roomNames[k]}` : 'Reunião Legacy Meet.',
+            description: descricaoDoEvento(roomNames[k]),
             startISO: new Date(current.scheduled_start_at as string).toISOString(),
             endISO: new Date(current.scheduled_end_at as string).toISOString(),
             attendees,
-          });
+          }));
           if (eventId) {
             await admin.from('meet_meeting_sector').update({ calendar_event_id: eventId }).eq('meeting_id', ids[k]);
           }

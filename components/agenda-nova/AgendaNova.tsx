@@ -629,13 +629,20 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
       toast.error('Não foi possível atualizar quem participa', { description: await textoErro(res) });
       return false;
     }
+    const { google } = (await res.json().catch(() => ({}))) as { google?: 'enviado' | 'sem_google' | 'falhou' };
     const nome = (id: string) => equipe.find((m) => m.id === id)?.name ?? ev.participantes?.find((p) => p.id === id)?.nome ?? 'Sem nome';
     const participantes = ids.map((id) => ({ id, nome: nome(id) }));
     setEventos((lista) => lista.map((e) => (e.id === ev.id ? { ...e, participantes } : e)));
     setDetalhe((d) => (d && d.evento.id === ev.id ? { ...d, evento: { ...d.evento, participantes } } : d));
     setVersaoPendencias((v) => v + 1);
     const novo = ids.find((id) => !antes.includes(id));
-    toast.success(novo ? `Convite enviado para ${nome(novo)} pelo Google Agenda` : 'Participação atualizada');
+    if (!novo) toast.success('Participação atualizada');
+    else if (google === 'falhou')
+      toast.warning(`${nome(novo)} entrou na reunião, mas o convite do Google Agenda não saiu`, {
+        description: 'A reunião já aparece no Meet para essa pessoa. Tente convidar de novo daqui a pouco ou avise por outro canal.',
+      });
+    else if (google === 'enviado') toast.success(`Convite enviado para ${nome(novo)} pelo Google Agenda`);
+    else toast.success(`${nome(novo)} agora participa da reunião`);
     return true;
   };
   const definirEtapa = async (ev: EventoDTO, etapa: EtapaDaReuniao | null) => {
