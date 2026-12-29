@@ -167,17 +167,19 @@ describe('garantirEventoGoogle', () => {
 });
 
 describe('comNovaTentativa', () => {
-  it('repete uma vez em 429 e 5xx; outros erros não', async () => {
+  it('repete uma vez só no 429; 5xx (o evento pode ter saído) e outros erros não', async () => {
     let n = 0;
-    const passageiro = () =>
+    const limite = () =>
       ++n === 1
-        ? Promise.reject(new Error('calendar_insert_failed 503: x'))
+        ? Promise.reject(new Error('calendar_insert_failed 429: x'))
         : Promise.resolve('ok');
-    expect(await comNovaTentativa(passageiro, 0)).toBe('ok');
+    expect(await comNovaTentativa(limite, 0)).toBe('ok');
     expect(n).toBe(2);
-    n = 0;
-    const definitivo = () => (++n, Promise.reject(new Error('calendar_insert_failed 400: x')));
-    await expect(comNovaTentativa(definitivo, 0)).rejects.toThrow('400');
-    expect(n).toBe(1);
+    for (const status of ['503', '400']) {
+      n = 0;
+      const falha = () => (++n, Promise.reject(new Error(`calendar_insert_failed ${status}: x`)));
+      await expect(comNovaTentativa(falha, 0)).rejects.toThrow(status);
+      expect(n).toBe(1);
+    }
   });
 });

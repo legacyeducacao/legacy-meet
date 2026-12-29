@@ -76,6 +76,24 @@ describe('podeEntrar', () => {
 });
 
 describe('semana', () => {
+  it('à noite (já é amanhã em UTC) a coluna de amanhã continua sendo amanhã', () => {
+    // 22h30 em Brasília = 01h30 UTC do dia seguinte.
+    const noite = new Date('2026-12-30T01:30:00.000Z');
+    const brasilia = (iso: string) =>
+      new Date(Date.parse(iso) - 3 * 3_600_000).toISOString().slice(0, 10);
+    const r = semana(
+      [ev('amanha', '2026-12-30T14:00:00.000Z', '2026-12-30T15:00:00.000Z')],
+      noite,
+      brasilia,
+      3,
+    );
+    expect(r.map((d) => [d.dia, d.eventos.map((e) => e.id)])).toEqual([
+      ['2026-12-29', []],
+      ['2026-12-30', ['amanha']],
+      ['2026-12-31', []],
+    ]);
+  });
+
   it('uma coluna por dia a partir de hoje, com os dias livres vazios', () => {
     const r = semana(
       [

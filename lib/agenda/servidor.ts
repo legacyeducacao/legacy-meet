@@ -255,6 +255,8 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
       if (!minha && !verEquipe && !daFinanceiraParaMim && !(kickoff && gerenciaKickoff)) return comoOcupado(ev);
       // Mesmo vendo tudo, sem o link da sala (nem entrar, nem copiar).
       if (!user.isAdmin && !minha) delete ev.roomName;
+      ev.minha = minha;
+      ev.anfitria = l.host_id === user.id || (l.meet_meeting_hosts ?? []).some((h) => h.user_id === user.id);
       if (kickoff) return marcarEventoKickoff(ev, kickoff, gerenciaKickoff);
       ev.etapa = etapas.get(l.id) ?? null;
       ev.participantes = (l.meet_meeting_hosts ?? [])

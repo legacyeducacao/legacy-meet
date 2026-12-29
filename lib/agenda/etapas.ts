@@ -142,3 +142,20 @@ export async function marcarEtapaNaCriacao(
   }
   return null;
 }
+
+/** Empresas com uma reunião (não cancelada) que cumpre o KickOff Financeiro. */
+export async function empresasComKickoffFinanceiro(): Promise<Set<string>> {
+  const { data, error } = await createAdminSupabase()
+    .from('agenda_reuniao_etapa')
+    .select('meetings!inner(tenant_id, status)')
+    .eq('casa', 'financeira')
+    .eq('etapa_id', ETAPA_KICKOFF_FINANCEIRO)
+    .neq('meetings.status', 'canceled');
+  if (error) throw new Error(error.message);
+  const out = new Set<string>();
+  for (const r of (data ?? []) as unknown as Array<{ meetings: { tenant_id: string | null } | { tenant_id: string | null }[] | null }>) {
+    const m = Array.isArray(r.meetings) ? r.meetings[0] : r.meetings;
+    if (m?.tenant_id) out.add(m.tenant_id);
+  }
+  return out;
+}

@@ -60,9 +60,9 @@ export function semana(
 ): DiaDaAgenda[] {
   const hoje = agendaDoDia(eventos, agora, diaDe).hoje;
   const cols: DiaDaAgenda[] = [{ dia: diaDe(agora.toISOString()), eventos: hoje }];
-  // Meio-dia evita pular ou repetir dia na virada do horário.
-  const base = new Date(agora);
-  base.setUTCHours(15, 0, 0, 0);
+  // Meio-dia do dia LOCAL (não do dia UTC, que à noite já é amanhã): os
+  // próximos dias saem certos a qualquer hora e na virada do horário.
+  const base = new Date(`${cols[0].dia}T15:00:00Z`);
   for (let k = 1; k < dias; k++) {
     const d = diaDe(new Date(base.getTime() + k * 86_400_000).toISOString());
     cols.push({

@@ -33,6 +33,8 @@ export interface LinhaParaPendencia {
   scheduled_start_at: string;
   scheduled_end_at: string | null;
   cliente: string | null;
+  /** Empresa da reunião (só o "sem etapa" da Financeira usa). */
+  tenant_id?: string | null;
 }
 
 /**
@@ -92,24 +94,28 @@ export function financeiraSemExecutora(
     }));
 }
 
-/** Só a última semana, como o "sem resultado": acompanhamento comum não cumpre etapa e não deve virar ruído. */
+/** Só a última semana, como o "sem resultado". */
 export const DIAS_SEM_ETAPA = 7;
 
 /**
- * Reuniões que já terminaram, com cliente da casa Financeira e sem etapa
- * marcada. Canceladas e sessões de KickOff Impulsão ficam de fora. Da mais
- * recente para a mais antiga.
+ * Reuniões que já terminaram, com cliente da casa Financeira que ainda não tem
+ * o KickOff Financeiro marcado, e sem etapa. Depois do KickOff, a reunião sem
+ * etapa é acompanhamento (escolha normal, que não grava nada) e não cobra.
+ * Canceladas e sessões de KickOff Impulsão ficam de fora. Da mais recente
+ * para a mais antiga.
  */
 export function financeiraSemEtapa(
   linhas: LinhaParaPendencia[],
   comEtapa: ReadonlySet<string>,
   kickoffs: ReadonlySet<string>,
   agora: Date,
+  clientesComKickoff: ReadonlySet<string> = new Set(),
 ): ReuniaoSemResultado[] {
   const limite = agora.getTime() - DIAS_SEM_ETAPA * 86_400_000;
   return linhas
     .filter((l) => {
       if (l.status === 'canceled' || comEtapa.has(l.id) || kickoffs.has(l.id)) return false;
+      if (l.tenant_id && clientesComKickoff.has(l.tenant_id)) return false;
       const inicio = Date.parse(l.scheduled_start_at);
       const fim = l.scheduled_end_at ? Date.parse(l.scheduled_end_at) : inicio + 3_600_000;
       return inicio >= limite && fim < agora.getTime();

@@ -17,6 +17,7 @@ import { acompanhamento } from '@/lib/agendamento/equipe';
 import { resumir } from '@/lib/agendamento/acompanhamento';
 import { podeVerAgendamentos } from '@/lib/agendamento/rota';
 import { ehDaFinanceira } from '@/lib/agenda/financeira';
+import { empresasComKickoffFinanceiro } from '@/lib/agenda/etapas';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +63,7 @@ async function semEtapaDe(userId: string, agora: Date) {
   const { data, error } = await admin
     .from('meetings')
     .select(
-      'id, title, status, scheduled_start_at, scheduled_end_at, client_tenants!inner(name, casa_financeira_ativa), meet_meeting_sector!inner(sector)',
+      'id, title, status, scheduled_start_at, scheduled_end_at, tenant_id, client_tenants!inner(name, casa_financeira_ativa), meet_meeting_sector!inner(sector)',
     )
     .eq('host_id', userId)
     .neq('status', 'canceled')
@@ -78,9 +79,10 @@ async function semEtapaDe(userId: string, agora: Date) {
   const linhas = (data ?? []) as unknown as Linha[];
   if (!linhas.length) return [];
   const ids = linhas.map((l) => l.id);
-  const [{ data: etapas, error: eEtapas }, kickoffs] = await Promise.all([
+  const [{ data: etapas, error: eEtapas }, kickoffs, clientesComKickoff] = await Promise.all([
     admin.from('agenda_reuniao_etapa').select('meeting_id').in('meeting_id', ids),
     sessoesDeKickoff(ids),
+    empresasComKickoffFinanceiro(),
   ]);
   if (eEtapas) throw new Error(eEtapas.message);
   return financeiraSemEtapa(
@@ -91,6 +93,7 @@ async function semEtapaDe(userId: string, agora: Date) {
     new Set(((etapas ?? []) as Array<{ meeting_id: string }>).map((e) => e.meeting_id)),
     new Set(kickoffs.keys()),
     agora,
+    clientesComKickoff,
   );
 }
 

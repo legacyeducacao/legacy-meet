@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Loader2, Video } from 'lucide-react';
+import { toast } from '@/components/ui/custom-toast';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -98,6 +99,11 @@ export function SemanaNaAgenda({ aoFicarIndisponivel }: { aoFicarIndisponivel?: 
     }).catch(() => null);
     if (!res?.ok) {
       setEntrando(null);
+      toast.error('Não foi possível entrar', {
+        description: res
+          ? (await res.text().catch(() => '')) || undefined
+          : 'Sem conexão. Tente de novo.',
+      });
       return;
     }
     const qs = new URLSearchParams({ rec: ev.gravar ? '1' : '0', tx: ev.transcrever ? '1' : '0' });
@@ -107,7 +113,15 @@ export function SemanaNaAgenda({ aoFicarIndisponivel }: { aoFicarIndisponivel?: 
     router.push(`/agenda?${new URLSearchParams({ reuniao: ev.id, inicio: ev.inicio })}`);
 
   if (semAcesso) return null;
-  const colunas = eventos ? semana(eventos, agora, diaDe, DIAS) : null;
+  // Só as da pessoa: a agenda também traz reuniões de colegas que ela acompanha.
+  const colunas = eventos
+    ? semana(
+        eventos.filter((e) => e.minha),
+        agora,
+        diaDe,
+        DIAS,
+      )
+    : null;
 
   return (
     <Card className="flex flex-col gap-3 p-4 lg:h-full lg:min-h-0">
@@ -164,7 +178,11 @@ export function SemanaNaAgenda({ aoFicarIndisponivel }: { aoFicarIndisponivel?: 
                       agora={agora}
                       abrir={() => abrir(ev)}
                       entrando={entrando === ev.id}
-                      entrar={k === 0 && podeEntrar(ev, agora) ? () => void entrar(ev) : undefined}
+                      entrar={
+                        k === 0 && ev.anfitria && podeEntrar(ev, agora)
+                          ? () => void entrar(ev)
+                          : undefined
+                      }
                     />
                   ))}
                 </ul>

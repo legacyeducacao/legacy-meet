@@ -113,10 +113,10 @@ export function ParaVoceAgir({
             icone={<Tag className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />}
             texto={
               semEtapa.length === 1
-                ? 'reunião da Financeira sem etapa'
-                : 'reuniões da Financeira sem etapa'
+                ? 'reunião de cliente ainda sem KickOff Financeiro'
+                : 'reuniões de cliente ainda sem KickOff Financeiro'
             }
-            dica="Se a reunião cumpriu o KickOff ou a de rotinas e acordos, abra e marque a etapa: é assim que ela chega ao Plan. Acompanhamento comum não precisa."
+            dica="O cliente tem a casa Financeira e ainda não tem o KickOff marcado. Se esta reunião foi o KickOff, abra e marque a etapa: é assim que ele chega ao Plan."
             resto="nos últimos 7 dias"
             tz={tz}
             abrir={abrirReuniao}

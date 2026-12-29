@@ -7,7 +7,7 @@
 import { emSegundoPlano } from '@/lib/segundoPlano';
 import type { SetorReuniao } from '@/lib/setorReuniao';
 import { createAdminSupabase } from '@/lib/supabase/admin';
-import { createCalendarEvent } from '@/lib/calendar';
+import { createCalendarEvent, deleteCalendarEvent } from '@/lib/calendar';
 
 export interface MembroEquipe {
   id: string;
@@ -58,15 +58,16 @@ export async function emailsDaEmpresa(tenantId: string): Promise<string[]> {
 }
 
 /**
- * Uma segunda tentativa quando o Google recusa por algo passageiro (limite de
- * uso 429 ou erro 5xx do lado dele). Outros erros não se repetem.
+ * Uma segunda tentativa quando o Google recusa por limite de uso (429): aí o
+ * evento com certeza não foi criado. Num 5xx ele pode ter sido criado mesmo
+ * assim, e repetir mandaria o convite duas vezes; por isso não se repete.
  */
 export async function comNovaTentativa<T>(fn: () => Promise<T>, esperaMs = 3000): Promise<T> {
   try {
     return await fn();
   } catch (e) {
     const status = Number(/_failed (\d{3})/.exec(e instanceof Error ? e.message : '')?.[1]);
-    if (!(status === 429 || status >= 500)) throw e;
+    if (status !== 429) throw e;
     await new Promise((r) => setTimeout(r, esperaMs));
     return fn();
   }
@@ -172,7 +173,15 @@ export async function criarReunioes(i: CriarReunioesInput): Promise<CriarReunioe
             attendees,
           }));
           if (eventId) {
-            await admin.from('meet_meeting_sector').update({ calendar_event_id: eventId }).eq('meeting_id', ids[k]);
+            // Só se ninguém salvou antes (ex.: convidar alguém enquanto a série
+            // ainda está sendo criada já criou o evento): aí o nosso sobra e sai.
+            const { data: salvo } = await admin
+              .from('meet_meeting_sector')
+              .update({ calendar_event_id: eventId })
+              .eq('meeting_id', ids[k])
+              .is('calendar_event_id', null)
+              .select('meeting_id');
+            if (!salvo?.length) await deleteCalendarEvent(eventId).catch(() => {});
           }
         } catch (e) {
           console.error(`[reunioes] falha no evento do Calendar (ocorrência ${k + 1}):`, e);

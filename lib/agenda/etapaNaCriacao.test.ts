@@ -72,4 +72,17 @@ describe('reuniões da Financeira sem etapa', () => {
     );
     expect(r.map((x) => x.id)).toEqual(['ontem', 'anteontem']);
   });
+  it('cliente que já tem o KickOff Financeiro não cobra: o resto é acompanhamento', () => {
+    const r = financeiraSemEtapa(
+      [
+        { ...l('ja-fez', '2026-12-28T13:00:00.000Z'), tenant_id: 'com-kickoff' },
+        { ...l('falta', '2026-12-28T14:00:00.000Z'), tenant_id: 'sem-kickoff' },
+      ],
+      new Set(),
+      new Set(),
+      agora,
+      new Set(['com-kickoff']),
+    );
+    expect(r.map((x) => x.id)).toEqual(['falta']);
+  });
 });

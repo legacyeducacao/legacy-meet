@@ -50,6 +50,13 @@ export interface EventoDTO {
   turma?: string | null;
   /** Pode mover, editar e excluir. */
   podeEditar: boolean;
+  /**
+   * Da própria pessoa (dona, anfitriã adicional ou do cliente dela na
+   * Financeira), e não de colega que ela só acompanha. A tela Início mostra só estas.
+   */
+  minha?: boolean;
+  /** Dona ou anfitriã adicional: quem pode abrir a sala (POST /api/meetings/start). */
+  anfitria?: boolean;
   /** Reunião em andamento: o anfitrião ainda muda o título e o término (só pelo formulário). */
   podeEditarEmAndamento?: boolean;
   /** Sessão de kickoff do Impulsão (reunião da agenda sem sala do Meet). */
