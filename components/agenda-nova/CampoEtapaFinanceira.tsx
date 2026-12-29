@@ -1,51 +1,55 @@
 'use client';
 
-import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { ETAPAS_DE_REUNIAO } from '@/lib/agenda/tipos';
 
 /**
- * "Etapa da Financeira" ao criar a reunião (Executoria, cliente com a casa
- * Financeira ligada no Plan). Cumprir uma etapa leva a reunião ao Plan e à
- * equipe da Financeira; acompanhamento comum fica em "Nenhuma".
+ * "Reunião da Financeira" ao criar a reunião na agenda (Executoria, cliente com
+ * a casa Financeira ligada no Plan): acompanhamento ou a etapa que ela cumpre.
+ * A etapa leva a reunião ao Plan e à equipe da Financeira.
  */
 export function CampoEtapaFinanceira({
-  id,
   valor,
   onChange,
-  grande = false,
 }: {
-  id: string;
   valor: number | null;
   onChange: (etapaId: number | null) => void;
-  /** Tamanho dos campos da tela Início. */
-  grande?: boolean;
 }) {
-  const opcoes = ETAPAS_DE_REUNIAO.filter((e) => e.casa === 'financeira');
+  const opcoes: Array<{ etapaId: number | null; nome: string }> = [
+    { etapaId: null, nome: 'Acompanhamento' },
+    ...ETAPAS_DE_REUNIAO.filter((e) => e.casa === 'financeira').map((e) => ({
+      etapaId: e.etapaId,
+      // O título já diz que é da Financeira: nomes curtos cabem na criação rápida.
+      nome: e.etapaId === 1 ? 'KickOff' : e.etapaId === 6 ? 'Rotinas e acordos' : e.nome,
+    })),
+  ];
   return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id} className={cn(grande && 'text-base')}>
-        Etapa da Financeira
-      </Label>
-      <select
-        id={id}
-        value={valor ?? ''}
-        onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-        className={cn(
-          'w-full rounded-md border bg-background px-2',
-          grande ? 'h-12 text-base' : 'h-9 text-sm',
-        )}
-      >
-        <option value="">Nenhuma (acompanhamento)</option>
-        {opcoes.map((e) => (
-          <option key={e.etapaId} value={e.etapaId}>
-            {e.nome}
-          </option>
-        ))}
-      </select>
+    <fieldset className="space-y-1.5">
+      <legend className="mb-1.5 text-sm font-medium">Reunião da Financeira</legend>
+      <div className="flex gap-1 rounded-lg bg-muted p-1 text-sm">
+        {opcoes.map((o) => {
+          const ativo = valor === o.etapaId;
+          return (
+            <button
+              key={o.etapaId ?? 'nenhuma'}
+              type="button"
+              aria-pressed={ativo}
+              onClick={() => onChange(o.etapaId)}
+              className={cn(
+                'flex-auto rounded-md px-2 py-1 leading-tight',
+                ativo
+                  ? 'bg-background font-medium shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {o.nome}
+            </button>
+          );
+        })}
+      </div>
       <p className="text-xs text-muted-foreground">
-        A etapa leva a reunião ao Plan e à equipe da Financeira.
+        KickOff e Rotinas e acordos chegam ao Plan e à equipe da Financeira.
       </p>
-    </div>
+    </fieldset>
   );
 }

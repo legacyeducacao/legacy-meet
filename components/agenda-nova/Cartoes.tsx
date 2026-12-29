@@ -392,7 +392,7 @@ export function CriacaoRapida({
             emptyText="Nenhum cliente encontrado."
           />
         )}
-        {pedeEtapa && <CampoEtapaFinanceira id="r-etapa" valor={etapaId} onChange={setEtapaId} />}
+        {pedeEtapa && <CampoEtapaFinanceira valor={etapaId} onChange={setEtapaId} />}
         {tipo === 'reuniao' && pedeCloser && <EscolhaCloser id="r-closer" inicio={inicio} fim={fim} valor={closerId} onChange={setCloserId} />}
         {erro && <p className="text-sm text-destructive">{erro}</p>}
         <div className="flex justify-end gap-2 pt-1">

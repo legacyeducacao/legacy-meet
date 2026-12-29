@@ -368,7 +368,7 @@ export function FormularioEvento({
               />
             </div>
           )}
-          {pedeEtapa && <CampoEtapaFinanceira id="f-etapa" valor={v.etapaId ?? null} onChange={(x) => set('etapaId', x)} />}
+          {pedeEtapa && <CampoEtapaFinanceira valor={v.etapaId ?? null} onChange={(x) => set('etapaId', x)} />}
 
           <div className="grid grid-cols-[1fr_auto_auto] gap-2">
             <div className="space-y-1.5">
