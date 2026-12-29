@@ -29,6 +29,7 @@ import { sessaoParaEvento, type LinhaSessaoTurma } from './turmas';
 import { codigosDoAgendamento, etapasDasReunioes, responsaveisDaCasaFinanceira } from './etapas';
 import { ehKickoffLegado } from './filtros';
 import { ehDaFinanceira } from './financeira';
+import { comoOcupado, podeVerAgendaDaEquipe } from './verEquipe';
 
 export const FUSO = 'America/Sao_Paulo';
 
@@ -235,13 +236,25 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     codigosDoAgendamento(ids),
   ]);
   const gerenciaKickoff = podeGerenciarKickoff({ isStaff: user.isStaff ?? false, isAdmin: user.isAdmin, capacidades: user.capacidades });
+  const verEquipe = podeVerAgendaDaEquipe(user);
   return linhas
     .filter((l) => new Date(l.scheduled_end_at ?? l.scheduled_start_at).getTime() > de.getTime())
     .map((l) => {
       const ev = reuniaoParaEvento(l, user, rotulos.get(l.id));
-      // Agenda de colega: só para ver. Sem o link da sala (nem entrar, nem copiar).
-      if (!user.isAdmin && !daPessoa.has(l.id) && !ev.podeEditar && !ev.podeEditarEmAndamento) delete ev.roomName;
       const kickoff = kickoffs.get(l.id);
+      const minha =
+        daPessoa.has(l.id) ||
+        l.host_id === user.id ||
+        (l.meet_meeting_hosts ?? []).some((h) => h.user_id === user.id) ||
+        !!ev.podeEditar ||
+        !!ev.podeEditarEmAndamento;
+      // Agenda de colega: completa só para a liderança (e admin), a Executoria
+      // Financeira nas reuniões da Financeira e quem gerencia os kickoffs do
+      // Impulsão nos kickoffs. Os demais veem só o horário, como "Ocupado".
+      const daFinanceiraParaMim = daEquipeFinanceira && etapas.get(l.id)?.casa === 'financeira';
+      if (!minha && !verEquipe && !daFinanceiraParaMim && !(kickoff && gerenciaKickoff)) return comoOcupado(ev);
+      // Mesmo vendo tudo, sem o link da sala (nem entrar, nem copiar).
+      if (!user.isAdmin && !minha) delete ev.roomName;
       if (kickoff) return marcarEventoKickoff(ev, kickoff, gerenciaKickoff);
       ev.etapa = etapas.get(l.id) ?? null;
       ev.participantes = (l.meet_meeting_hosts ?? [])

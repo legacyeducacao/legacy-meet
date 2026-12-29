@@ -71,6 +71,8 @@ type UserRow = {
   verTodasGravacoes?: boolean;
   /** Permissão "Gerenciar agendamentos pelo link". */
   agendamentos?: boolean;
+  /** Permissão "Ver a agenda da equipe" (liderança). */
+  verAgendaEquipe?: boolean;
   /** Time escolhido no Meet (null = automático). */
   timeExecutoria?: EscolhaTime;
   /** Time que o automático dá (executor financeiro no Plan, executor, ou nenhum). */
@@ -167,6 +169,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
         funcaoComercial?: Funcao | null;
         verTodasGravacoes?: boolean;
         agendamentos?: boolean;
+        verAgendaEquipe?: boolean;
         timeExecutoria?: EscolhaTime;
       },
     ) => {
@@ -184,6 +187,7 @@ export default function UsuariosClient({ meId }: { meId: string }) {
             ...('funcaoComercial' in mudancas ? { funcaoComercial: mudancas.funcaoComercial } : {}),
             ...(typeof mudancas.verTodasGravacoes === 'boolean' ? { verTodasGravacoes: mudancas.verTodasGravacoes } : {}),
             ...(typeof mudancas.agendamentos === 'boolean' ? { agendamentos: mudancas.agendamentos } : {}),
+            ...(typeof mudancas.verAgendaEquipe === 'boolean' ? { verAgendaEquipe: mudancas.verAgendaEquipe } : {}),
             ...('timeExecutoria' in mudancas ? { timeExecutoria: mudancas.timeExecutoria } : {}),
           }),
         });
@@ -411,13 +415,14 @@ export default function UsuariosClient({ meId }: { meId: string }) {
                       <TableHead title="Gerenciar os kickoffs do Impulsão (admin já tem)">Kickoffs</TableHead>
                       <TableHead title="Vê as gravações de todos os setores, como um admin (admin já tem)">Todas gravações</TableHead>
                       <TableHead title="Gera e troca os links de agendamento das empresas e cancela agendamentos (admin e quem conduz o agendamento já podem)">Agendamentos</TableHead>
+                      <TableHead title="Vê a agenda completa dos colegas: título, cliente e participantes (admin já vê). Sem ela, a agenda de um colega mostra só os horários ocupados">Agenda da equipe</TableHead>
                       <TableHead className="w-10"><span className="sr-only">Remover</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {visiveis.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={10} className="py-6 text-center text-sm text-muted-foreground">
+                        <TableCell colSpan={11} className="py-6 text-center text-sm text-muted-foreground">
                           Nenhum usuário com esse filtro.
                         </TableCell>
                       </TableRow>
@@ -526,6 +531,15 @@ export default function UsuariosClient({ meId }: { meId: string }) {
                             checked={u.isAdmin || !!u.agendamentos}
                             disabled={saving[u.id] || u.isAdmin}
                             onCheckedChange={(checked) => patchUser(u, { agendamentos: checked })}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Switch
+                            aria-label={`Ver a agenda da equipe: ${u.name ?? u.email}`}
+                            title={u.isAdmin ? 'Admin já vê' : 'Ver a agenda completa dos colegas'}
+                            checked={u.isAdmin || !!u.verAgendaEquipe}
+                            disabled={saving[u.id] || u.isAdmin}
+                            onCheckedChange={(checked) => patchUser(u, { verAgendaEquipe: checked })}
                           />
                         </TableCell>
                         <TableCell>

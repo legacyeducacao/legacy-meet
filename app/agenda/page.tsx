@@ -4,6 +4,7 @@ import { AppShell } from '@/components/AppShell';
 import { AgendaNova } from '@/components/agenda-nova/AgendaNova';
 import { podeVerAgendamentos } from '@/lib/agendamento/rota';
 import { equipeDaFinanceira } from '@/lib/agenda/financeira';
+import { podeVerAgendaDaEquipe } from '@/lib/agenda/verEquipe';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,7 @@ export default async function Page() {
           podeExecutoria: canSeeExecutoria(user),
           podeKickoff: podeGerenciarKickoff(user),
           podeAgendamentos: await podeVerAgendamentos(user),
+          verEquipe: podeVerAgendaDaEquipe(user),
           funcaoComercial: user.funcaoComercial ?? null,
           equipeFinanceira: [...(await equipeDaFinanceira().catch(() => new Set<string>()))],
         }}

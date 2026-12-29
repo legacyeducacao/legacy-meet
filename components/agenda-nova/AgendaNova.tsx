@@ -87,6 +87,8 @@ export interface MeAgenda {
   podeKickoff: boolean;
   /** Gere algum agendamento pelo link (seção /agenda/agendamentos). */
   podeAgendamentos?: boolean;
+  /** Vê a agenda completa dos colegas (admin ou "Ver a agenda da equipe"); sem isso, só "Ocupado". */
+  verEquipe?: boolean;
   /** Comercial: SDR escolhe o Closer responsável ao agendar. */
   funcaoComercial?: 'sdr' | 'closer' | null;
   /** Ids da Executoria Financeira: vêm primeiro ao convidar para uma reunião da Financeira. */
@@ -827,6 +829,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
         equipe={equipe}
         escolhidos={executoresExtras.filter((x) => x !== me.id)}
         mudar={setExecutoresExtras}
+        completa={!!me.verEquipe}
       />
 
       <section className="space-y-1" aria-labelledby="agenda-reunioes">

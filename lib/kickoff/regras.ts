@@ -13,8 +13,16 @@ export const PERMISSAO_KICKOFF = 'kickoff_impulsao.manage' as const;
 /** Gerenciar os agendamentos pelo link (gerar links, cancelar): integracoes/agendamento/001. */
 export const PERMISSAO_AGENDAMENTO = 'agendamento.manage' as const;
 
+/** Ver a agenda completa dos colegas (liderança): integracoes/agendamento/005. */
+export const PERMISSAO_VER_AGENDA_EQUIPE = 'agenda.ver_equipe' as const;
+
 /** Permissões que o perfil aceita (mesma lista do check do banco). */
-export const CAPACIDADES_CONHECIDAS: readonly string[] = [PERMISSAO_KICKOFF, PERMISSAO_VER_TODAS_GRAVACOES, PERMISSAO_AGENDAMENTO];
+export const CAPACIDADES_CONHECIDAS: readonly string[] = [
+  PERMISSAO_KICKOFF,
+  PERMISSAO_VER_TODAS_GRAVACOES,
+  PERMISSAO_AGENDAMENTO,
+  PERMISSAO_VER_AGENDA_EQUIPE,
+];
 
 /** Configuração básica do tipo de evento (M1: fixa no código). */
 export const CAPACIDADE_PADRAO = 5;
