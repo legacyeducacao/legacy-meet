@@ -28,7 +28,7 @@ import type { Calendario, EventoDTO, FeriadoDTO, StatusReuniao } from './tipos';
 import { sessaoParaEvento, type LinhaSessaoTurma } from './turmas';
 import { codigosDoAgendamento, etapasDasReunioes, responsaveisDaCasaFinanceira } from './etapas';
 import { ehKickoffLegado } from './filtros';
-import { equipeDaFinanceira, reunioesDaFinanceira } from './financeira';
+import { ehDaFinanceira } from './financeira';
 
 export const FUSO = 'America/Sao_Paulo';
 
@@ -156,10 +156,10 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
   // Margem de 1 dia para reuniões que começam antes e terminam dentro do período.
   const deIso = new Date(de.getTime() - 86_400_000).toISOString();
   const ateIso = ate.toISOString();
-  const base = () =>
+  const base = (extra = '') =>
     admin
       .from('meetings')
-      .select(SELECT_REUNIAO)
+      .select(SELECT_REUNIAO + extra)
       .neq('status', 'canceled')
       .gte('scheduled_start_at', deIso)
       .lt('scheduled_start_at', ateIso)
@@ -178,7 +178,7 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
       ? admin.from('client_tenants').select('id').eq('executor_financeiro_id', user.id)
       : Promise.resolve({ data: [] as { id: string }[] }),
     // Executoria Financeira: toda a equipe vê as reuniões da Financeira (só para ver, se não convidada).
-    propria ? equipeDaFinanceira().then((e) => e.has(user.id)).catch(() => false) : Promise.resolve(false),
+    propria ? ehDaFinanceira(user.id).catch(() => false) : Promise.resolve(false),
   ]);
   if (donos.error) throw new Error(donos.error.message);
   let linhas = (donos.data ?? []) as unknown as LinhaReuniao[];
@@ -201,12 +201,10 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
   }
 
   if (daEquipeFinanceira) {
-    const vistos = new Set(linhas.map((l) => l.id));
-    const daCasa = (await reunioesDaFinanceira()).filter((id) => !vistos.has(id));
-    for (let i = 0; i < daCasa.length; i += 200) {
-      const { data } = await base().in('id', daCasa.slice(i, i + 200));
-      juntar((data ?? []) as unknown as LinhaReuniao[]);
-    }
+    // Só as do período, filtradas no banco pela etapa da casa Financeira.
+    const { data, error } = await base(', agenda_reuniao_etapa!inner(casa)').eq('agenda_reuniao_etapa.casa', 'financeira');
+    if (error) console.error('agenda: reuniões da Financeira para a equipe', error.message);
+    juntar((data ?? []) as unknown as LinhaReuniao[]);
   }
 
   const ids = linhas.map((l) => l.id);

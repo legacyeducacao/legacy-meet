@@ -47,26 +47,22 @@ export async function GET() {
 async function semResultadoDe(userId: string, agora: Date) {
   const admin = createAdminSupabase();
   const de = new Date(agora.getTime() - DIAS_SEM_RESULTADO * 86_400_000).toISOString();
-  const { data: co } = await admin
-    .from('meet_meeting_hosts')
-    .select('meeting_id')
-    .eq('user_id', userId);
-  const coIds = ((co ?? []) as Array<{ meeting_id: string }>)
-    .map((x) => x.meeting_id)
-    .slice(0, 500);
-  const base = () =>
+  const campos = 'id, title, status, scheduled_start_at, scheduled_end_at, client_tenants(name)';
+  const base = (select: string) =>
     admin
       .from('meetings')
-      .select('id, title, status, scheduled_start_at, scheduled_end_at, client_tenants(name)')
+      .select(select)
       .eq('status', 'scheduled')
       .gte('scheduled_start_at', de)
       .lt('scheduled_start_at', agora.toISOString())
       .limit(200);
+  // As que a pessoa conduz e, filtradas no banco pelo período, as em que foi convidada.
   const [donas, coAnfitria] = await Promise.all([
-    base().eq('host_id', userId),
-    coIds.length ? base().in('id', coIds) : Promise.resolve({ data: [], error: null }),
+    base(campos).eq('host_id', userId),
+    base(`${campos}, meet_meeting_hosts!inner(user_id)`).eq('meet_meeting_hosts.user_id', userId),
   ]);
   if (donas.error) throw new Error(donas.error.message);
+  if (coAnfitria.error) throw new Error(coAnfitria.error.message);
   const vistas = new Map<string, LinhaParaPendencia>();
   for (const r of [...(donas.data ?? []), ...(coAnfitria.data ?? [])] as unknown as Array<
     Omit<LinhaParaPendencia, 'cliente'> & {

@@ -119,6 +119,16 @@ function esquecido(l: LinhaAcompanhada, agora: Date): boolean {
 
 /** A leitura de uma empresa: situação em português, se precisa de alguém e o próximo passo. */
 export function lerEmpresa(l: LinhaAcompanhada, agora: Date): Leitura {
+  // Reunião encerrada e um link novo em vigor, gerado depois dela (tipo que pode
+  // ser marcado de novo): o que vale agora é o link, com as aberturas dele.
+  if (
+    (l.situacao === 'realizado' || l.situacao === 'cancelado' || l.situacao === 'faltou') &&
+    temLink(l) &&
+    l.linkCriadoEm &&
+    l.inicio &&
+    Date.parse(l.linkCriadoEm) > Date.parse(l.inicio)
+  )
+    return lerEmpresa({ ...l, situacao: 'link_enviado' }, agora);
   const ag = agora.getTime();
   switch (l.situacao) {
     case 'agendado': {
