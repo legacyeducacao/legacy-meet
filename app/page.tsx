@@ -15,8 +15,10 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { OnboardingSwitch } from '@/components/OnboardingSwitch';
 import { RestritaSwitch } from '@/components/RestritaSwitch';
 import { ROTULO_SETOR, type SetorReuniao } from '@/lib/setorReuniao';
+import { CampoEtapaFinanceira } from '@/components/agenda-nova/CampoEtapaFinanceira';
+import { etapaSugerida } from '@/lib/agenda/tipos';
 
-type Client = { id: string; name: string };
+type Client = { id: string; name: string; casaFinanceira?: boolean; kickoffFinanceiroFeito?: boolean };
 
 export default function Page() {
   const router = useRouter();
@@ -28,6 +30,8 @@ export default function Page() {
   const [transcribe, setTranscribe] = useState(true);
   const [onboarding, setOnboarding] = useState(false);
   const [restrita, setRestrita] = useState(false);
+  const [etapaId, setEtapaId] = useState<number | null>(null);
+  const [daFinanceira, setDaFinanceira] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -45,6 +49,7 @@ export default function Page() {
           setMeIsAdmin(!!u.isAdmin);
           setMeIsStaff(!!u.isStaff);
           setMeSector(u.sector ?? null);
+          setDaFinanceira(!!u.daFinanceira);
         }
       })
       .catch(() => {});
@@ -94,6 +99,13 @@ export default function Page() {
       .catch(() => setClients([]));
   }, [sector, canExe]);
 
+  // Executoria com cliente da casa Financeira: oferece a etapa (a Financeira já recebe a sugestão).
+  const cliente = clients.find((c) => c.id === tenantId);
+  const pedeEtapa = sector === 'executoria' && !!cliente?.casaFinanceira;
+  useEffect(() => {
+    setEtapaId(etapaSugerida(daFinanceira, cliente));
+  }, [tenantId, daFinanceira, cliente]);
+
   const createMeeting = async (event: React.FormEvent) => {
     event.preventDefault();
     setError('');
@@ -119,6 +131,7 @@ export default function Page() {
       }
       body.tenantId = tenantId;
       body.onboarding = onboarding;
+      if (pedeEtapa && etapaId) body.etapa = { casa: 'financeira', etapaId };
     }
 
     try {
@@ -194,6 +207,10 @@ export default function Page() {
                     </p>
                   )}
                 </div>
+              )}
+
+              {pedeEtapa && (
+                <CampoEtapaFinanceira id="etapa" valor={etapaId} onChange={setEtapaId} grande />
               )}
 
               <div className="space-y-2">

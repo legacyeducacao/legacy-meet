@@ -4,8 +4,10 @@ import { podeUsarAgendaNova } from '@/lib/agenda/servidor';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { sessoesDeKickoff } from '@/lib/kickoff/servidor';
 import {
+  DIAS_SEM_ETAPA,
   DIAS_SEM_EXECUTORA,
   DIAS_SEM_RESULTADO,
+  financeiraSemEtapa,
   financeiraSemExecutora,
   reunioesSemResultado,
   type LinhaParaPendencia,
@@ -14,6 +16,7 @@ import {
 import { acompanhamento } from '@/lib/agendamento/equipe';
 import { resumir } from '@/lib/agendamento/acompanhamento';
 import { podeVerAgendamentos } from '@/lib/agendamento/rota';
+import { ehDaFinanceira } from '@/lib/agenda/financeira';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +30,7 @@ export async function GET() {
   if (!user || !user.isStaff || !(await podeUsarAgendaNova(user)))
     return new NextResponse('Não autorizado', { status: 403 });
   const agora = new Date();
-  const [semResultado, links, semExecutora] = await Promise.all([
+  const [semResultado, links, semExecutora, semEtapa] = await Promise.all([
     semResultadoDe(user.id, agora).catch((e) => {
       console.error('agenda pendencias: reuniões sem resultado', e);
       return [];
@@ -40,8 +43,55 @@ export async function GET() {
       console.error('agenda pendencias: sem executora', e);
       return [];
     }),
+    semEtapaDe(user.id, agora).catch((e) => {
+      console.error('agenda pendencias: sem etapa', e);
+      return [];
+    }),
   ]);
-  return NextResponse.json({ semResultado, links, semExecutora } satisfies Pendencias);
+  return NextResponse.json({ semResultado, links, semExecutora, semEtapa } satisfies Pendencias);
+}
+
+/**
+ * Executoria Financeira: reuniões da última semana que a pessoa conduziu com
+ * cliente da casa Financeira e que ficaram sem etapa (não chegam ao Plan nem à
+ * equipe). Para os demais, vazio.
+ */
+async function semEtapaDe(userId: string, agora: Date) {
+  if (!(await ehDaFinanceira(userId))) return [];
+  const admin = createAdminSupabase();
+  const { data, error } = await admin
+    .from('meetings')
+    .select(
+      'id, title, status, scheduled_start_at, scheduled_end_at, client_tenants!inner(name, casa_financeira_ativa), meet_meeting_sector!inner(sector)',
+    )
+    .eq('host_id', userId)
+    .neq('status', 'canceled')
+    .eq('client_tenants.casa_financeira_ativa', true)
+    .eq('meet_meeting_sector.sector', 'executoria')
+    .gte('scheduled_start_at', new Date(agora.getTime() - DIAS_SEM_ETAPA * 86_400_000).toISOString())
+    .lt('scheduled_start_at', agora.toISOString())
+    .limit(200);
+  if (error) throw new Error(error.message);
+  type Linha = Omit<LinhaParaPendencia, 'cliente'> & {
+    client_tenants: { name: string | null } | { name: string | null }[] | null;
+  };
+  const linhas = (data ?? []) as unknown as Linha[];
+  if (!linhas.length) return [];
+  const ids = linhas.map((l) => l.id);
+  const [{ data: etapas, error: eEtapas }, kickoffs] = await Promise.all([
+    admin.from('agenda_reuniao_etapa').select('meeting_id').in('meeting_id', ids),
+    sessoesDeKickoff(ids),
+  ]);
+  if (eEtapas) throw new Error(eEtapas.message);
+  return financeiraSemEtapa(
+    linhas.map((l) => {
+      const t = Array.isArray(l.client_tenants) ? l.client_tenants[0] : l.client_tenants;
+      return { ...l, cliente: t?.name ?? null };
+    }),
+    new Set(((etapas ?? []) as Array<{ meeting_id: string }>).map((e) => e.meeting_id)),
+    new Set(kickoffs.keys()),
+    agora,
+  );
 }
 
 async function semResultadoDe(userId: string, agora: Date) {

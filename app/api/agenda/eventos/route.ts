@@ -32,6 +32,7 @@ import { decidirConflitos } from '@/lib/agenda/regras';
 import { lerSetorReuniao, type SetorReuniao } from '@/lib/setorReuniao';
 import { agendaParaCloser } from '@/lib/comercial/funcao';
 import { listarClosers } from '@/lib/comercial/closers';
+import { etapaDaCriacao, marcarEtapaNaCriacao } from '@/lib/agenda/etapas';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,6 +106,8 @@ type CorpoCriar = {
   tipo?: 'kickoff_impulsao';
   /** Kickoff: empresas por sessão (1 a 50; padrão 5). */
   capacidade?: number;
+  /** Etapa da casa Financeira que a reunião cumpre (Executoria com a casa ligada). */
+  etapa?: { casa: 'financeira'; etapaId: number } | null;
 };
 
 /** POST: cria reunião ou série (cada ocorrência vira uma reunião do Meet). */
@@ -134,6 +137,8 @@ export async function POST(req: NextRequest) {
   }
   const titulo = (b.titulo ?? '').trim();
   if (!titulo) return new NextResponse('Informe o título', { status: 400 });
+  const etapa = kickoff ? null : etapaDaCriacao(b.etapa, setor);
+  if (etapa === undefined) return new NextResponse('Etapa inválida', { status: 400 });
   const inicio = new Date(b.inicio ?? '');
   const fim = new Date(b.fim ?? '');
   if (isNaN(inicio.getTime()) || isNaN(fim.getTime()) || fim <= inicio) {
@@ -294,5 +299,6 @@ export async function POST(req: NextRequest) {
       );
   }
   if (!kickoff && b.templateId && serieId) await admin.from('agenda_series').update({ template_id: b.templateId }).eq('id', serieId);
-  return NextResponse.json({ ids: r.ids, serieId, ocorrencias: r.ids.length });
+  const avisoEtapa = await marcarEtapaNaCriacao(r.ids, etapa, user.id);
+  return NextResponse.json({ ids: r.ids, serieId, ocorrencias: r.ids.length, ...(avisoEtapa ? { avisoEtapa } : {}) });
 }

@@ -17,6 +17,11 @@ export interface Pendencias {
   semResultado: ReuniaoSemResultado[];
   /** Próximas reuniões da Financeira que a pessoa conduz e em que ninguém da equipe foi convidado. */
   semExecutora: ReuniaoSemResultado[];
+  /**
+   * Reuniões da última semana que a pessoa (da Executoria Financeira) conduziu
+   * com cliente da casa Financeira e que ficaram sem etapa marcada.
+   */
+  semEtapa?: ReuniaoSemResultado[];
   /** Links que precisam da pessoa (null: ela não usa links de agendamento). */
   links: number | null;
 }
@@ -79,6 +84,37 @@ export function financeiraSemExecutora(
       return inicio >= agora.getTime() && inicio <= limite;
     })
     .sort((a, b) => Date.parse(a.scheduled_start_at) - Date.parse(b.scheduled_start_at))
+    .map((l) => ({
+      id: l.id,
+      titulo: l.title?.trim() || 'Reunião',
+      cliente: l.cliente?.trim() || null,
+      inicio: new Date(l.scheduled_start_at).toISOString(),
+    }));
+}
+
+/** Só a última semana, como o "sem resultado": acompanhamento comum não cumpre etapa e não deve virar ruído. */
+export const DIAS_SEM_ETAPA = 7;
+
+/**
+ * Reuniões que já terminaram, com cliente da casa Financeira e sem etapa
+ * marcada. Canceladas e sessões de KickOff Impulsão ficam de fora. Da mais
+ * recente para a mais antiga.
+ */
+export function financeiraSemEtapa(
+  linhas: LinhaParaPendencia[],
+  comEtapa: ReadonlySet<string>,
+  kickoffs: ReadonlySet<string>,
+  agora: Date,
+): ReuniaoSemResultado[] {
+  const limite = agora.getTime() - DIAS_SEM_ETAPA * 86_400_000;
+  return linhas
+    .filter((l) => {
+      if (l.status === 'canceled' || comEtapa.has(l.id) || kickoffs.has(l.id)) return false;
+      const inicio = Date.parse(l.scheduled_start_at);
+      const fim = l.scheduled_end_at ? Date.parse(l.scheduled_end_at) : inicio + 3_600_000;
+      return inicio >= limite && fim < agora.getTime();
+    })
+    .sort((a, b) => Date.parse(b.scheduled_start_at) - Date.parse(a.scheduled_start_at))
     .map((l) => ({
       id: l.id,
       titulo: l.title?.trim() || 'Reunião',

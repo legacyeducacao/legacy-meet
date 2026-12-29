@@ -175,6 +175,8 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     'avulsa',
   ];
   const sdr = me.funcaoComercial === 'sdr';
+  // Executoria Financeira: ao escolher cliente da casa Financeira, a etapa já vem sugerida.
+  const daFinanceira = (me.equipeFinanceira ?? []).includes(me.id);
 
   // Preferências do usuário (visão e calendários). No celular, começa na lista.
   React.useEffect(() => {
@@ -321,6 +323,10 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
         templateId: v.templateId,
         jornadaLegado: !!v.jornadaLegado,
         ...(v.closerId ? { closerId: v.closerId } : {}),
+        // Etapa só vale na Executoria e com cliente da casa Financeira (o servidor confere).
+        ...(v.etapaId && v.setor === 'executoria' && clientes.find((c) => c.id === v.tenantId)?.casaFinanceira
+          ? { etapa: { casa: 'financeira', etapaId: v.etapaId } }
+          : {}),
         justificativa,
         confirmado,
         ...(v.tipo === KICKOFF_TIPO ? { tipo: KICKOFF_TIPO, capacidade: v.capacidade } : {}),
@@ -335,8 +341,9 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
       toast.error('Não foi possível criar', { description: await textoErro(res) });
       return false;
     }
-    const j = (await res.json()) as { ids: string[]; ocorrencias: number };
+    const j = (await res.json()) as { ids: string[]; ocorrencias: number; avisoEtapa?: string };
     setConflito(null);
+    if (j.avisoEtapa) toast.warning(j.avisoEtapa);
     toast.success(j.ocorrencias > 1 ? `${j.ocorrencias} reuniões criadas` : 'Reunião criada', {
       action: {
         label: 'Desfazer',
@@ -1067,6 +1074,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           setores={setores}
           sdr={sdr}
           clientes={clientes}
+          daFinanceira={daFinanceira}
           onFechar={() => setRapida(null)}
           onSalvar={(v) => enviarCriacao({ ...valoresIniciais(rapida.inicio, rapida.fim, v.setor), ...v })}
           onMaisOpcoes={(v) => {
@@ -1145,6 +1153,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           equipe={equipe}
           meId={me.id}
           modelos={modelos}
+          daFinanceira={daFinanceira}
           onFechar={() => setFormulario(null)}
           onSalvar={salvarFormulario}
         />

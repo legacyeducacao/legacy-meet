@@ -9,7 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { localYmd } from '@/lib/agenda-engine';
 import { faixaHorario, rotuloDia } from '@/lib/agenda/visao';
-import { ETAPAS_DE_REUNIAO, nomeDaEtapa, type EtapaDaReuniao, type EventoDTO } from '@/lib/agenda/tipos';
+import { ETAPAS_DE_REUNIAO, etapaSugerida, nomeDaEtapa, type EtapaDaReuniao, type EventoDTO } from '@/lib/agenda/tipos';
+import { CampoEtapaFinanceira } from './CampoEtapaFinanceira';
 import { rotuloModalidade } from '@/lib/agenda/turmas';
 import { Flutuante, type Ancora } from './Flutuante';
 import { EscolhaCloser } from './EscolhaCloser';
@@ -18,6 +19,9 @@ import { ROTULO_SETOR, type SetorReuniao } from '@/lib/setorReuniao';
 export interface Cliente {
   id: string;
   name: string;
+  /** Casa Financeira ligada no Plan: a criação oferece a etapa. */
+  casaFinanceira?: boolean;
+  kickoffFinanceiroFeito?: boolean;
 }
 
 const STATUS: Record<string, string> = {
@@ -263,6 +267,7 @@ export function CriacaoRapida({
   setores,
   sdr = false,
   clientes,
+  daFinanceira = false,
   onFechar,
   onSalvar,
   onMaisOpcoes,
@@ -279,14 +284,23 @@ export function CriacaoRapida({
   /** Quem cria é SDR: no Comercial escolhe o Closer responsável. */
   sdr?: boolean;
   clientes: Cliente[];
+  /** Quem cria é da Executoria Financeira: a etapa já vem sugerida. */
+  daFinanceira?: boolean;
   onFechar: () => void;
-  onSalvar: (v: { titulo: string; setor: SetorReuniao; tenantId: string; closerId?: string }) => Promise<boolean>;
-  onMaisOpcoes: (v: { titulo: string; setor: SetorReuniao; tenantId: string; closerId?: string }) => void;
+  onSalvar: (v: { titulo: string; setor: SetorReuniao; tenantId: string; closerId?: string; etapaId?: number | null }) => Promise<boolean>;
+  onMaisOpcoes: (v: { titulo: string; setor: SetorReuniao; tenantId: string; closerId?: string; etapaId?: number | null }) => void;
 }) {
   const [titulo, setTitulo] = React.useState('');
   const [tipo, setTipo] = React.useState<'reuniao' | 'bloqueio'>('reuniao');
   const [s, setS] = React.useState(setor);
   const [tenantId, setTenantId] = React.useState('');
+  const [etapaId, setEtapaId] = React.useState<number | null>(null);
+  const cliente = clientes.find((c) => c.id === tenantId);
+  const pedeEtapa = tipo === 'reuniao' && s === 'executoria' && !!cliente?.casaFinanceira;
+  const escolherCliente = (id: string) => {
+    setTenantId(id);
+    setEtapaId(etapaSugerida(daFinanceira, clientes.find((c) => c.id === id)));
+  };
   const [closerId, setCloserId] = React.useState('');
   const pedeCloser = sdr && s === 'comercial';
   const [busy, setBusy] = React.useState(false);
@@ -305,7 +319,13 @@ export function CriacaoRapida({
     if (pedeCloser && !closerId) return setErro('Escolha o Closer responsável.');
     setErro('');
     setBusy(true);
-    const ok = await onSalvar({ titulo: titulo.trim(), setor: s, tenantId, ...(pedeCloser ? { closerId } : {}) });
+    const ok = await onSalvar({
+      titulo: titulo.trim(),
+      setor: s,
+      tenantId,
+      ...(pedeCloser ? { closerId } : {}),
+      etapaId: pedeEtapa ? etapaId : null,
+    });
     setBusy(false);
     if (ok) onFechar();
   };
@@ -365,13 +385,14 @@ export function CriacaoRapida({
         {tipo === 'reuniao' && s === 'executoria' && (
           <SearchableSelect
             value={tenantId}
-            onValueChange={setTenantId}
+            onValueChange={escolherCliente}
             options={clientes.map((c) => ({ value: c.id, label: c.name }))}
             placeholder={clientes.length ? 'Cliente' : 'Carregando clientes…'}
             searchPlaceholder="Buscar cliente…"
             emptyText="Nenhum cliente encontrado."
           />
         )}
+        {pedeEtapa && <CampoEtapaFinanceira id="r-etapa" valor={etapaId} onChange={setEtapaId} />}
         {tipo === 'reuniao' && pedeCloser && <EscolhaCloser id="r-closer" inicio={inicio} fim={fim} valor={closerId} onChange={setCloserId} />}
         {erro && <p className="text-sm text-destructive">{erro}</p>}
         <div className="flex justify-end gap-2 pt-1">
@@ -379,7 +400,15 @@ export function CriacaoRapida({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => onMaisOpcoes({ titulo: titulo.trim(), setor: s, tenantId, ...(pedeCloser && closerId ? { closerId } : {}) })}
+              onClick={() =>
+                onMaisOpcoes({
+                  titulo: titulo.trim(),
+                  setor: s,
+                  tenantId,
+                  ...(pedeCloser && closerId ? { closerId } : {}),
+                  etapaId: pedeEtapa ? etapaId : null,
+                })
+              }
             >
               Mais opções
             </Button>

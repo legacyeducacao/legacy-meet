@@ -94,3 +94,51 @@ export function etapaValida(casa: unknown, etapaId: unknown): EtapaDaReuniao | n
   const e = ETAPAS_DE_REUNIAO.find((x) => x.casa === casa && x.etapaId === etapaId);
   return e ? { casa: e.casa, etapaId: e.etapaId } : undefined;
 }
+
+/** KickOff Financeiro: etapa que acontece uma vez (numa série, só a primeira reunião cumpre). */
+export const ETAPA_KICKOFF_FINANCEIRO = 1;
+
+/**
+ * Etapa pedida ao criar a reunião: null = nenhuma; undefined = inválida (a
+ * rota recusa antes de criar). Só a Executoria cumpre etapa.
+ */
+export function etapaDaCriacao(bruta: unknown, setor: string): EtapaDaReuniao | null | undefined {
+  if (bruta === undefined || bruta === null) return null;
+  const b = bruta as { casa?: unknown; etapaId?: unknown };
+  const e = etapaValida(b.casa, b.etapaId);
+  if (!e) return undefined;
+  return setor === 'executoria' ? e : undefined;
+}
+
+/** Quais reuniões recebem a etapa: o KickOff só na primeira; as demais etapas, em todas. */
+export function reunioesQueCumprem(ids: readonly string[], etapa: EtapaDaReuniao): string[] {
+  return etapa.etapaId === ETAPA_KICKOFF_FINANCEIRO ? ids.slice(0, 1) : [...ids];
+}
+
+/**
+ * Marca a etapa nas reuniões recém-criadas. Não desfaz a criação se falhar
+ * (ex.: a casa Financeira não está ligada no Plan): devolve o aviso para a tela.
+ */
+export async function marcarEtapaNaCriacao(
+  ids: readonly string[],
+  etapa: EtapaDaReuniao | null,
+  userId: string,
+): Promise<string | null> {
+  if (!etapa) return null;
+  const admin = createAdminSupabase();
+  for (const id of reunioesQueCumprem(ids, etapa)) {
+    const { error } = await admin.rpc('agenda_reuniao_definir_etapa', {
+      p_meeting_id: id,
+      p_casa: etapa.casa,
+      p_etapa_id: etapa.etapaId,
+      p_usuario: userId,
+    });
+    if (error) {
+      console.error('agenda: etapa na criação', error.message);
+      return error.code === '22023'
+        ? `Reunião criada, mas a etapa não foi marcada: ${error.message}`
+        : 'Reunião criada, mas a etapa não foi marcada. Marque pelo cartão da reunião na agenda.';
+    }
+  }
+  return null;
+}

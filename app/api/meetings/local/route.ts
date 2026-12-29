@@ -3,6 +3,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { autorizarEmpresaDaReuniao } from '@/lib/meetingTenantAccess';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { lerSetorReuniao, type SetorReuniao } from '@/lib/setorReuniao';
+import { etapaDaCriacao, marcarEtapaNaCriacao } from '@/lib/agenda/etapas';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,8 @@ export async function POST(req: NextRequest) {
     onboarding?: boolean;
     /** Reunião restrita: gravação só dos anfitriões e admins. */
     restrita?: boolean;
+    /** Etapa da casa Financeira que a reunião cumpre (Executoria com a casa ligada). */
+    etapa?: { casa: 'financeira'; etapaId: number } | null;
   };
   const sector = lerSetorReuniao(body.sector);
   // A empresa não vem só do corpo: equipe, setor e carteira são conferidos aqui.
@@ -28,6 +31,8 @@ export async function POST(req: NextRequest) {
   const tenantId = acesso.tenantId;
   const title = (body.title ?? '').trim();
   if (!title) return new NextResponse('Título da reunião é obrigatório', { status: 400 });
+  const etapa = etapaDaCriacao(body.etapa, sector);
+  if (etapa === undefined) return new NextResponse('Etapa inválida', { status: 400 });
 
   const roomName = `meet_${crypto.randomUUID()}`;
   const now = new Date();
@@ -66,5 +71,6 @@ export async function POST(req: NextRequest) {
     return new NextResponse('Falha ao registrar o setor: ' + sectorError.message, { status: 500 });
   }
 
-  return NextResponse.json({ roomName });
+  const avisoEtapa = await marcarEtapaNaCriacao([meeting.id], etapa, user.id);
+  return NextResponse.json({ roomName, ...(avisoEtapa ? { avisoEtapa } : {}) });
 }
