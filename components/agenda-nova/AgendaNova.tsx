@@ -9,18 +9,19 @@ import Link from 'next/link';
 import {
   BarChart3,
   CalendarCheck,
+  CalendarPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Filter,
   Keyboard,
+  Link2,
   Loader2,
   Menu,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Rocket,
   Search,
   Settings,
   X,
@@ -52,6 +53,8 @@ import { CriacaoRapida, DetalhesEvento, type Cliente } from './Cartoes';
 import { FormularioEvento, valoresIniciais, type Membro, type ModeloSerie, type ValoresEvento } from './FormularioEvento';
 import { DialogoAtalhos, DialogoCancelar, DialogoConflitos, DialogoEscopo } from './Dialogos';
 import { UltimaReuniaoDialog } from '@/components/resumo/UltimaReuniaoButton';
+import { GerarLinkDeAgendamento, type Pessoa } from './GerarLinkDeAgendamento';
+import type { TipoDeAgendamento } from '@/lib/agendamento/equipeRegras';
 import {
   GRUPOS_DE_CALENDARIO,
   normalizarBusca,
@@ -129,6 +132,10 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
   const [lateralAberta, setLateralAberta] = React.useState(true);
   const [executoresAbertos, setExecutoresAbertos] = React.useState(false);
   const [buscaExecutor, setBuscaExecutor] = React.useState('');
+  // Links de agendamento: o catálogo de tipos de reunião; o link é de quem gera.
+  const [tiposDeAgendamento, setTiposDeAgendamento] = React.useState<TipoDeAgendamento[]>([]);
+  const [linkGerencia, setLinkGerencia] = React.useState<{ gerencia: boolean; equipe: Pessoa[] }>({ gerencia: false, equipe: [] });
+  const [gerarLink, setGerarLink] = React.useState<{ tipoId: string | null } | null>(null);
   const [executoresExtras, setExecutoresExtras] = React.useState<string[]>([]);
   const [busca, setBusca] = React.useState('');
   const [selecionado, setSelecionado] = React.useState<string | null>(null);
@@ -197,6 +204,17 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
       .catch(() => {});
   }, []);
 
+  React.useEffect(() => {
+    if (!me.podeAgendamentos) return;
+    fetch('/api/agenda/agendamentos')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { tipos?: TipoDeAgendamento[]; gerencia?: boolean; equipe?: Pessoa[] } | null) => {
+        setTiposDeAgendamento(j?.tipos ?? []);
+        setLinkGerencia({ gerencia: j?.gerencia === true, equipe: j?.equipe ?? [] });
+      })
+      .catch(() => undefined);
+  }, [me.podeAgendamentos]);
+
   const dias = React.useMemo(() => diasDaVisao(visao, cursor), [visao, cursor]);
   const executoresParam = React.useMemo(() => [me.id, ...executoresExtras.filter((x) => x !== me.id)].join(','), [me.id, executoresExtras]);
 
@@ -249,8 +267,8 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     [me.podeKickoff],
   );
   const tipos = React.useMemo(
-    () => tiposDisponiveis({ financeira: !!me.podeExecutoria || me.isAdmin || !me.sector, impulsao: me.podeKickoff }),
-    [me.podeExecutoria, me.isAdmin, me.sector, me.podeKickoff],
+    () => tiposDisponiveis({ financeira: !!me.podeExecutoria || me.isAdmin || !me.sector }),
+    [me.podeExecutoria, me.isAdmin, me.sector],
   );
   // Um tipo gravado que a pessoa não pode mais escolher vale como "Todas".
   const tipoEfetivo: TipoDeReuniao = tipos.some((t) => t.id === tipo) ? tipo : 'todas';
@@ -688,10 +706,47 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
 
   const lateral = (
     <div className="space-y-5">
-      <Button className="h-11 w-full justify-start gap-2 rounded-2xl shadow-sm" onClick={novoAgora}>
-        <Plus className="h-5 w-5" /> Criar
-      </Button>
+      {me.podeAgendamentos ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button className="h-11 w-full justify-start gap-2 rounded-2xl shadow-sm">
+              <Plus className="h-5 w-5" /> Criar
+              <ChevronDown className="ml-auto h-4 w-4 opacity-70" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuItem onSelect={novoAgora}>
+              <CalendarPlus className="mr-2 h-4 w-4" /> Reunião
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setGerarLink({ tipoId: null })}>
+              <Link2 className="mr-2 h-4 w-4" /> Link de agendamento para cliente
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <Button className="h-11 w-full justify-start gap-2 rounded-2xl shadow-sm" onClick={novoAgora}>
+          <Plus className="h-5 w-5" /> Criar
+        </Button>
+      )}
       <MiniCalendario cursor={cursor} hoje={hoje} diasVisiveis={visao === 'lista' ? [] : dias} onEscolher={(d) => irPara(d, visao === 'mes' ? 'dia' : undefined)} />
+
+      {me.podeAgendamentos && (
+        <section className="space-y-1">
+          <div className="flex items-center justify-between px-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Links de agendamento</p>
+            <Link href="/agenda/agendamentos" className="text-xs font-medium text-primary hover:underline">
+              Acompanhar
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGerarLink({ tipoId: null })}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+          >
+            <Link2 className="h-4 w-4 text-primary" /> Gerar link para um cliente
+          </button>
+        </section>
+      )}
 
       {tipos.length > 1 && (
         <section className="space-y-1" aria-labelledby="agenda-tipo">
@@ -894,14 +949,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
             {me.podeAgendamentos && (
               <DropdownMenuItem asChild>
                 <Link href="/agenda/agendamentos">
-                  <CalendarCheck className="mr-2 h-4 w-4" /> Agendamentos pelo link
-                </Link>
-              </DropdownMenuItem>
-            )}
-            {me.podeKickoff && (
-              <DropdownMenuItem asChild>
-                <Link href="/agenda/kickoffs">
-                  <Rocket className="mr-2 h-4 w-4" /> Kickoffs Impulsão
+                  <CalendarCheck className="mr-2 h-4 w-4" /> Links de agendamento
                 </Link>
               </DropdownMenuItem>
             )}
@@ -1000,6 +1048,17 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           {lateral}
         </SheetContent>
       </Sheet>
+
+      <GerarLinkDeAgendamento
+        aberto={!!gerarLink}
+        fechar={() => setGerarLink(null)}
+        tipos={tiposDeAgendamento}
+        tipoInicial={gerarLink?.tipoId}
+        meId={me.id}
+        podeKickoff={me.podeKickoff}
+        gerencia={linkGerencia.gerencia}
+        equipe={linkGerencia.equipe}
+      />
 
       {rapida && (
         <CriacaoRapida

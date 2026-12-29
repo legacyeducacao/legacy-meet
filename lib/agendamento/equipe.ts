@@ -9,6 +9,7 @@ import { deleteCalendarEvent } from '@/lib/calendar';
 import { enderecoPublico } from '@/lib/kickoff/enderecoPublico';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import {
+  gerenciaAgendamentos,
   podeGerirTipo,
   validarMudancaDoTipo,
   validarTipoNovo,
@@ -63,7 +64,7 @@ interface LinhaTipo {
   id: string;
   codigo: string;
   nome: string;
-  host_id: string;
+  host_id: string | null;
   duracao_min: number;
   passo_min: number;
   antecedencia_horas: number;
@@ -77,11 +78,13 @@ interface LinhaTipo {
   uma_vez_por_empresa: boolean;
   validade_convite_dias: number;
   ativo: boolean;
+  casa?: string | null;
+  etapa_id?: number | null;
   host: { name: string | null } | { name: string | null }[] | null;
 }
 
 const COLUNAS_TIPO =
-  'id, codigo, nome, host_id, duracao_min, passo_min, antecedencia_horas, horizonte_dias, faixa_inicio, faixa_fim, titulo, gravar, transcrever, onboarding, uma_vez_por_empresa, validade_convite_dias, ativo, host:users!agenda_agendamento_tipos_host_id_fkey(name)';
+  'id, codigo, nome, host_id, duracao_min, passo_min, antecedencia_horas, horizonte_dias, faixa_inicio, faixa_fim, titulo, gravar, transcrever, onboarding, uma_vez_por_empresa, validade_convite_dias, ativo, casa, etapa_id, host:users!agenda_agendamento_tipos_host_id_fkey(name)';
 
 function tipoDaLinha(l: LinhaTipo): TipoDeAgendamento {
   const host = Array.isArray(l.host) ? l.host[0] : l.host;
@@ -104,6 +107,10 @@ function tipoDaLinha(l: LinhaTipo): TipoDeAgendamento {
     umaVezPorEmpresa: l.uma_vez_por_empresa,
     validadeConviteDias: l.validade_convite_dias,
     ativo: l.ativo,
+    etapa:
+      l.casa === 'financeira' && typeof l.etapa_id === 'number'
+        ? { casa: 'financeira', etapaId: l.etapa_id }
+        : null,
   };
 }
 
@@ -120,10 +127,17 @@ export async function listarTipos(): Promise<TipoDeAgendamento[] | null> {
   return ((data ?? []) as unknown as LinhaTipo[]).map(tipoDaLinha);
 }
 
-async function tipoQueGere(
+/**
+ * O tipo pelo id. gerir = configurar (quem gerencia ou quem conduz por padrão);
+ * sem gerir, basta ser da equipe e o tipo estar ligado (gerar o próprio link,
+ * acompanhar as próprias empresas).
+ */
+async function tipoDoCatalogo(
   user: CurrentUser,
   tipoId: unknown,
+  gerir = false,
 ): Promise<Resultado<TipoDeAgendamento>> {
+  if (!user.isStaff) return falhou(403, 'Só a equipe usa os links de agendamento');
   if (!ehUuid(tipoId)) return falhou(400, 'Tipo de agendamento inválido');
   const { data, error } = await createAdminSupabase()
     .from('agenda_agendamento_tipos')
@@ -133,11 +147,9 @@ async function tipoQueGere(
   if (error) return doBanco(error);
   if (!data) return falhou(404, 'Tipo de agendamento não encontrado');
   const tipo = tipoDaLinha(data as unknown as LinhaTipo);
-  if (!podeGerirTipo(user, tipo))
-    return falhou(
-      403,
-      'Só quem conduz este agendamento, admin ou quem gerencia agendamentos pode fazer isso',
-    );
+  if (podeGerirTipo(user, tipo)) return { ok: true, dados: tipo };
+  if (gerir) return falhou(403, 'Só admin ou quem gerencia agendamentos configura este tipo');
+  if (!tipo.ativo) return falhou(422, 'Este tipo de reunião está desligado.');
   return { ok: true, dados: tipo };
 }
 
@@ -159,6 +171,9 @@ export interface EmpresaNoPainel {
   linkExpiraEm: string | null;
   linkExpirado: boolean;
   atualizadoEm: string | null;
+  /** Quem conduz: o da reunião marcada; sem ela, o do link em vigor. */
+  conduzId: string | null;
+  conduz: string | null;
 }
 
 const SITUACOES: readonly SituacaoNoPainel[] = [
@@ -170,17 +185,26 @@ const SITUACOES: readonly SituacaoNoPainel[] = [
   'cancelado',
 ];
 
-/** Empresas do tipo com a situação de cada uma (carteira de quem conduz + as do tipo + as pedidas). */
+/**
+ * Empresas do tipo com a situação de cada uma: a carteira de quem olha (ou da
+ * pessoa escolhida, para quem gerencia) + as que têm link ou agendamento + as
+ * pedidas. Quem não gerencia vê só as suas: da carteira, conduzidas por ela ou
+ * pedidas agora.
+ */
 export async function painelDoTipo(
   user: CurrentUser,
   tipoId: unknown,
   incluir: string[] = [],
+  carteiraDe?: unknown,
 ): Promise<Resultado<{ tipo: TipoDeAgendamento; empresas: EmpresaNoPainel[] }>> {
-  const t = await tipoQueGere(user, tipoId);
+  const t = await tipoDoCatalogo(user, tipoId);
   if (!t.ok) return t;
+  const gerencia = gerenciaAgendamentos(user);
+  const pedidas = incluir.filter(ehUuid).slice(0, 200);
   const { data, error } = await createAdminSupabase().rpc('agenda_agendamento_painel', {
     p_tipo_id: t.dados.id,
-    p_incluir: incluir.filter(ehUuid).slice(0, 200),
+    p_incluir: pedidas,
+    p_carteira_de: gerencia && ehUuid(carteiraDe) ? carteiraDe : user.id,
   });
   if (error) return doBanco(error);
   const agora = Date.now();
@@ -211,9 +235,16 @@ export async function painelDoTipo(
       linkExpiraEm: expira,
       linkExpirado: expira !== null && Date.parse(expira) <= agora,
       atualizadoEm: (l.atualizado_em as string | null) ?? null,
+      conduzId: (l.conduz_id as string | null) ?? null,
+      conduz: (l.conduz as string | null) ?? null,
     };
   });
-  return { ok: true, dados: { tipo: t.dados, empresas } };
+  const visiveis = gerencia
+    ? empresas
+    : empresas.filter(
+        (e) => e.daCarteira || e.conduzId === user.id || pedidas.includes(e.tenantId),
+      );
+  return { ok: true, dados: { tipo: t.dados, empresas: visiveis } };
 }
 
 export interface LinkGerado {
@@ -223,17 +254,29 @@ export interface LinkGerado {
   reutilizado: boolean;
 }
 
-/** Gera (ou devolve o em vigor), reemite ou revoga o link de uma empresa. */
+/**
+ * Gera (ou devolve o em vigor), reemite ou revoga o link de uma empresa. O link
+ * gerado abre a agenda de quem conduz: quem gera, ou a pessoa escolhida por
+ * quem gerencia. Reemitir e revogar: o banco confere se é de quem pede.
+ */
 export async function acaoNoLink(
   user: CurrentUser,
   acao: 'gerar' | 'reemitir' | 'revogar',
   tipoId: unknown,
   tenantId: unknown,
   motivo: unknown,
+  hostId?: unknown,
 ): Promise<Resultado<LinkGerado | { revogados: number }>> {
-  const t = await tipoQueGere(user, tipoId);
+  const t = await tipoDoCatalogo(user, tipoId);
   if (!t.ok) return t;
   if (!ehUuid(tenantId)) return falhou(400, 'Empresa inválida');
+  let conduz = user.id;
+  if (hostId !== undefined && hostId !== null && hostId !== '') {
+    if (!ehUuid(hostId)) return falhou(400, 'Quem conduz: pessoa inválida');
+    if (hostId !== user.id && !gerenciaAgendamentos(user))
+      return falhou(403, 'Só quem gerencia agendamentos gera link para outra pessoa conduzir');
+    conduz = hostId;
+  }
   const textoMotivo = typeof motivo === 'string' ? motivo.slice(0, 500) : null;
   const admin = createAdminSupabase();
   if (acao === 'revogar') {
@@ -259,6 +302,7 @@ export async function acaoNoLink(
           p_tenant_id: tenantId,
           p_base: e.base,
           p_usuario: user.id,
+          p_host: conduz,
         })
       : await admin.rpc('agenda_agendamento_convite_reemitir', {
           p_tipo_id: t.dados.id,
@@ -353,9 +397,13 @@ export async function salvarTipo(
   tipoId: unknown,
   b: Record<string, unknown>,
 ): Promise<Resultado<TipoDeAgendamento>> {
-  const t = await tipoQueGere(user, tipoId);
+  const t = await tipoDoCatalogo(user, tipoId, true);
   if (!t.ok) return t;
-  const v = validarMudancaDoTipo(b, user.isAdmin);
+  const gerencia = gerenciaAgendamentos(user);
+  const v = validarMudancaDoTipo(b, {
+    gerencia,
+    umaVez: gerencia || (t.dados.hostId === user.id && !t.dados.etapa),
+  });
   if (!v.ok) return falhou(400, v.message);
   if (!Object.keys(v.dados).length) return { ok: true, dados: t.dados };
   const { data, error } = await createAdminSupabase()
@@ -368,12 +416,13 @@ export async function salvarTipo(
   return { ok: true, dados: tipoDaLinha(data as unknown as LinhaTipo) };
 }
 
-/** Cria um tipo (só admin). */
+/** Cria um tipo de reunião no catálogo (só admin ou quem gerencia agendamentos). */
 export async function criarTipo(
   user: CurrentUser,
   b: Record<string, unknown>,
 ): Promise<Resultado<TipoDeAgendamento>> {
-  if (!user.isAdmin) return falhou(403, 'Só um admin cria tipos de agendamento');
+  if (!gerenciaAgendamentos(user))
+    return falhou(403, 'Só admin ou quem gerencia agendamentos cria tipos de reunião');
   const v = validarTipoNovo(b);
   if (!v.ok) return falhou(400, v.message);
   const { data, error } = await createAdminSupabase()
@@ -382,7 +431,11 @@ export async function criarTipo(
     .select(COLUNAS_TIPO)
     .single();
   if (error) {
-    if (error.code === '23505') return falhou(409, 'Já existe um tipo com este código.');
+    if (error.code === '23505')
+      return falhou(
+        409,
+        'Já existe um tipo de reunião com este código ou ligado a esta etapa da casa.',
+      );
     return doBanco(error);
   }
   return { ok: true, dados: tipoDaLinha(data as unknown as LinhaTipo) };

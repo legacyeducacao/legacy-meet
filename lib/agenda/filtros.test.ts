@@ -25,26 +25,18 @@ describe('passaNoTipo', () => {
       false,
       false,
     ]);
-    expect([kf, rotinas, impulsao, comum].map((e) => passaNoTipo(e, 'kickoff_impulsao'))).toEqual([
-      false,
-      false,
-      true,
-      false,
-    ]);
     expect([kf, rotinas, impulsao, comum].every((e) => passaNoTipo(e, 'todas'))).toBe(true);
   });
 });
 
 describe('tiposDisponiveis', () => {
-  it('a Financeira só para a Executoria, os Kickoffs Impulsão só para quem gerencia', () => {
-    expect(tiposDisponiveis({ financeira: true, impulsao: false }).map((t) => t.id)).toEqual([
+  it('a Financeira só para a Executoria; os Kickoffs Impulsão ficam no calendário', () => {
+    expect(tiposDisponiveis({ financeira: true }).map((t) => t.id)).toEqual([
       'todas',
       'kickoff_financeiro',
       'casa_financeira',
     ]);
-    expect(tiposDisponiveis({ financeira: false, impulsao: false }).map((t) => t.id)).toEqual([
-      'todas',
-    ]);
+    expect(tiposDisponiveis({ financeira: false }).map((t) => t.id)).toEqual(['todas']);
   });
 });
 

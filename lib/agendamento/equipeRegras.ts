@@ -6,12 +6,14 @@
  */
 import type { CurrentUser } from '@/lib/auth';
 import { PERMISSAO_AGENDAMENTO } from '@/lib/kickoff/regras';
+import { ETAPAS_DE_REUNIAO, type EtapaDaReuniao } from '@/lib/agenda/tipos';
 
 export interface TipoDeAgendamento {
   id: string;
   codigo: string;
   nome: string;
-  hostId: string;
+  /** Quem conduz por padrão (só links antigos). O link novo é de quem gera. */
+  hostId: string | null;
   hostNome: string | null;
   duracaoMin: number;
   passoMin: number;
@@ -26,6 +28,11 @@ export interface TipoDeAgendamento {
   umaVezPorEmpresa: boolean;
   validadeConviteDias: number;
   ativo: boolean;
+  /**
+   * Etapa da casa Financeira que o agendamento cumpre (ex.: KickOff). null =
+   * agendamento geral, sem ligação com o Plan.
+   */
+  etapa: EtapaDaReuniao | null;
 }
 
 type Usuario = Pick<CurrentUser, 'id' | 'isStaff' | 'isAdmin' | 'capacidades'>;
@@ -42,12 +49,16 @@ export function podeGerirTipo(u: Usuario | null, tipo: Pick<TipoDeAgendamento, '
   return gerenciaAgendamentos(u) || tipo.hostId === u.id;
 }
 
-/** Tipos que a pessoa vê na seção. Vazio = a seção não existe para ela. */
-export function tiposVisiveis<T extends Pick<TipoDeAgendamento, 'hostId'>>(
+/**
+ * O catálogo que a pessoa vê: toda a equipe vê os tipos ligados (para gerar o
+ * próprio link); os desligados, só quem pode configurá-los.
+ */
+export function tiposVisiveis<T extends Pick<TipoDeAgendamento, 'hostId' | 'ativo'>>(
   u: Usuario | null,
   tipos: readonly T[],
 ): T[] {
-  return tipos.filter((t) => podeGerirTipo(u, t));
+  if (!u || !u.isStaff) return [];
+  return tipos.filter((t) => t.ativo || podeGerirTipo(u, t));
 }
 
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -57,7 +68,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Colunas do banco que a configuração pode mudar. */
 export type MudancaDoTipo = Partial<{
   nome: string;
-  host_id: string;
+  host_id: string | null;
   duracao_min: number;
   passo_min: number;
   antecedencia_horas: number;
@@ -71,6 +82,8 @@ export type MudancaDoTipo = Partial<{
   uma_vez_por_empresa: boolean;
   validade_convite_dias: number;
   ativo: boolean;
+  casa: 'financeira' | null;
+  etapa_id: number | null;
 }>;
 
 type Validado<T> = { ok: true; dados: T } | { ok: false; message: string };
@@ -82,14 +95,24 @@ function inteiro(v: unknown, min: number, max: number, nome: string): Validado<n
   return { ok: true, dados: n };
 }
 
+/** O que a pessoa pode mudar além do básico. */
+export interface PodeNoTipo {
+  /** Trocar quem conduz e ligar o tipo a uma etapa da casa: quem gerencia agendamentos. */
+  gerencia: boolean;
+  /** Mudar o "uma vez por empresa": quem gerencia, ou quem conduz um tipo geral. */
+  umaVez: boolean;
+}
+
 /**
- * Valida o que veio da tela. Só o que vier entra na mudança. Quem conduz e o
- * "uma vez por empresa" só o admin troca (mudam quem vê e o que o link aceita).
+ * Valida o que veio da tela. Só o que vier entra na mudança. Quem conduz e a
+ * etapa da casa só quem gerencia agendamentos troca (mudam quem vê e o que
+ * acontece no Plan).
  */
 export function validarMudancaDoTipo(
   b: Record<string, unknown>,
-  ehAdmin: boolean,
+  pode: boolean | PodeNoTipo,
 ): Validado<MudancaDoTipo> {
+  const p: PodeNoTipo = typeof pode === 'boolean' ? { gerencia: pode, umaVez: pode } : pode;
   const m: MudancaDoTipo = {};
   const num = (
     campo: string,
@@ -158,38 +181,90 @@ export function validarMudancaDoTipo(
     }
   }
   if ('umaVezPorEmpresa' in b) {
-    if (!ehAdmin)
-      return { ok: false, message: 'Só um admin muda se o agendamento vale uma vez por empresa.' };
+    if (!p.umaVez)
+      return {
+        ok: false,
+        message: 'Só quem gerencia agendamentos muda se este vale uma vez por empresa.',
+      };
     if (typeof b.umaVezPorEmpresa !== 'boolean')
       return { ok: false, message: 'Valor inválido em umaVezPorEmpresa.' };
     m.uma_vez_por_empresa = b.umaVezPorEmpresa;
   }
+  if ('etapa' in b) {
+    if (!p.gerencia)
+      return {
+        ok: false,
+        message: 'Só quem gerencia agendamentos liga o agendamento a uma etapa da casa.',
+      };
+    const e = b.etapa as { casa?: unknown; etapaId?: unknown } | null;
+    if (e === null) {
+      m.casa = null;
+      m.etapa_id = null;
+    } else {
+      const achada = ETAPAS_DE_REUNIAO.find((x) => x.casa === e?.casa && x.etapaId === e?.etapaId);
+      if (!achada) return { ok: false, message: 'Etapa da casa inválida.' };
+      m.casa = achada.casa;
+      m.etapa_id = achada.etapaId;
+    }
+  }
   if ('hostId' in b) {
-    if (!ehAdmin) return { ok: false, message: 'Só um admin troca quem conduz.' };
-    if (typeof b.hostId !== 'string' || !UUID.test(b.hostId))
+    if (!p.gerencia)
+      return { ok: false, message: 'Só quem gerencia agendamentos troca quem conduz.' };
+    if (b.hostId === null || b.hostId === '') m.host_id = null;
+    else if (typeof b.hostId !== 'string' || !UUID.test(b.hostId))
       return { ok: false, message: 'Quem conduz: pessoa inválida.' };
-    m.host_id = b.hostId;
+    else m.host_id = b.hostId;
   }
   return { ok: true, dados: m };
 }
 
-/** Tipo novo (só admin): código, nome e quem conduz; o resto vem com o padrão. */
+/** Código a partir do nome: "Diagnóstico Comercial" -> "diagnostico_comercial_x7k2". */
+export function codigoDoNome(nome: string, sufixo: string): string {
+  const base = nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, 30);
+  return `${base || 'agendamento'}_${sufixo}`.replace(/_+/g, '_').slice(0, 41);
+}
+
+/**
+ * Tipo novo do catálogo (só quem gerencia agendamentos cria): nome, duração,
+ * etapa do Plan. Não tem dono: quem gera o link conduz. Sem código, ele sai do
+ * nome. O geral começa sem "onboarding" e aceitando mais de um agendamento por
+ * empresa; o ligado a uma etapa da casa, como etapa: onboarding e uma vez por empresa.
+ */
 export function validarTipoNovo(
   b: Record<string, unknown>,
-): Validado<MudancaDoTipo & { codigo: string; nome: string; host_id: string }> {
-  const codigo = typeof b.codigo === 'string' ? b.codigo.trim().toLowerCase() : '';
+  sufixo?: string,
+): Validado<MudancaDoTipo & { codigo: string; nome: string }> {
+  if (typeof b.nome !== 'string' || b.nome.trim().length < 2)
+    return { ok: false, message: 'Informe o nome do tipo de reunião.' };
+  const informado = typeof b.codigo === 'string' ? b.codigo.trim().toLowerCase() : '';
+  const fim =
+    sufixo ??
+    Math.random()
+      .toString(36)
+      .slice(2, 6)
+      .replace(/[^a-z0-9]/g, 'x')
+      .padEnd(4, '0');
+  const codigo = informado || codigoDoNome(b.nome, fim);
   if (!CODIGO.test(codigo))
     return {
       ok: false,
       message: 'Código: letras minúsculas, números e _, começando por letra (3 a 41 caracteres).',
     };
-  if (typeof b.nome !== 'string' || typeof b.hostId !== 'string')
-    return { ok: false, message: 'Informe o nome e quem conduz.' };
-  const r = validarMudancaDoTipo(b, true);
+  const r = validarMudancaDoTipo(b, { gerencia: true, umaVez: true });
   if (!r.ok) return r;
-  const { nome, host_id } = r.dados;
-  if (!nome || !host_id) return { ok: false, message: 'Informe o nome e quem conduz.' };
-  return { ok: true, dados: { ...r.dados, codigo, nome, host_id } };
+  const nome = r.dados.nome!;
+  const daCasa = !!r.dados.casa;
+  return {
+    ok: true,
+    dados: { onboarding: daCasa, uma_vez_por_empresa: daCasa, ...r.dados, codigo, nome },
+  };
 }
 
 export type SituacaoNoPainel =

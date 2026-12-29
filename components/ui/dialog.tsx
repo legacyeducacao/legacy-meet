@@ -6,6 +6,7 @@ import { Dialog as DialogPrimitive } from"radix-ui"
 
 import { cn } from"../../lib/utils"
 import { Button } from"./button"
+import { selectAcabouDeFechar } from"./select"
 
 function Dialog({
  ...props
@@ -51,6 +52,8 @@ function DialogContent({
  className,
  children,
  showCloseButton = true,
+ onInteractOutside,
+ onEscapeKeyDown,
  ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
  showCloseButton?: boolean
@@ -65,6 +68,16 @@ function DialogContent({
  className
  )}
  {...props}
+ // O clique ou o Esc que fecha a lista de um select (portal fora do
+ // modal) não fecha o modal junto.
+ onInteractOutside={(e) => {
+ if (selectAcabouDeFechar()) e.preventDefault()
+ onInteractOutside?.(e)
+ }}
+ onEscapeKeyDown={(e) => {
+ if (selectAcabouDeFechar()) e.preventDefault()
+ onEscapeKeyDown?.(e)
+ }}
  >
  {children}
  {showCloseButton && (

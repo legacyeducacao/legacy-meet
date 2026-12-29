@@ -61,11 +61,12 @@ function horarioLivre(): string {
 }
 
 type Convite = { codigo: string; link: string; reutilizado: boolean; expira_em: string };
-const gerar = async (tenant: string, usuario = GESTOR, tipo = TIPO) =>
+// Por padrão o link é da Danielle (HOST), gerado por quem gerencia.
+const gerar = async (tenant: string, usuario = GESTOR, tipo = TIPO, host: string | null = HOST) =>
   (
     await um<{ r: Convite }>(
-      'select public.agenda_agendamento_convite_gerar($1, $2, $3, $4) as r',
-      [tipo, tenant, BASE, usuario],
+      'select public.agenda_agendamento_convite_gerar($1, $2, $3, $4, $5) as r',
+      [tipo, tenant, BASE, usuario, host],
     )
   ).r;
 
@@ -223,6 +224,7 @@ beforeAll(async () => {
   `);
   // 002 depois dos tipos: ela marca o kickoff_financeiro como etapa 1 da Financeira.
   await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
+  await db.exec(sqlDoRepo('integracoes/agendamento/003_link_de_quem_gera.sql'));
 }, 60_000);
 
 afterAll(async () => {
@@ -248,6 +250,9 @@ describe('migration', () => {
 
   it('roda de novo sem erro (idempotente)', async () => {
     await db.exec(sqlDoRepo('integracoes/agendamento/001_agendamento.sql'));
+    // Em produção 001 não roda de novo; aqui, as que vêm depois voltam por cima.
+    await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
+    await db.exec(sqlDoRepo('integracoes/agendamento/003_link_de_quem_gera.sql'));
   });
 
   it('as tabelas e as funções do link ficam fechadas para anon e authenticated', async () => {
@@ -305,19 +310,23 @@ describe('links por empresa', () => {
     expect(dias).toBeLessThan(91);
   });
 
-  it('quem conduz, admin e quem tem a permissão geram; os outros não', async () => {
+  it('a própria pessoa, admin e quem gerencia geram o link de quem conduz; para outra pessoa, só quem gerencia', async () => {
     const e = await novaEmpresa();
     for (const u of [HOST, ADMIN, GESTOR]) expect((await gerar(e, u)).codigo).toMatch(CODIGO);
     expect(
       (
-        await falha('select public.agenda_agendamento_convite_gerar($1, $2, $3, $4)', [
+        await falha('select public.agenda_agendamento_convite_gerar($1, $2, $3, $4, $5)', [
           TIPO,
           e,
           BASE,
           OUTRO,
+          HOST,
         ])
       ).code,
     ).toBe('42501');
+    // A equipe sem permissão gera o próprio link: ela conduz.
+    const meu = await gerar(await novaEmpresa(), OUTRO, TIPO, null);
+    expect(meu).toMatchObject({ reutilizado: false, host_id: OUTRO });
     expect(
       (
         await falha('select public.agenda_agendamento_convite_gerar($1, $2, $3, $4)', [
@@ -395,7 +404,7 @@ describe('links por empresa', () => {
   it('link da mesma empresa em outro tipo é outro link', async () => {
     const e = await novaEmpresa();
     const a = await gerar(e, GESTOR, TIPO);
-    const b = await gerar(e, GESTOR, TIPO_REPETE);
+    const b = await gerar(e, GESTOR, TIPO_REPETE, ADMIN);
     expect(a.codigo).not.toBe(b.codigo);
   });
 });
@@ -454,7 +463,7 @@ describe('página pública', () => {
 
   it('tipo desligado não aceita agendamento novo', async () => {
     const e = await novaEmpresa();
-    const c = await gerar(e, GESTOR, TIPO_REPETE);
+    const c = await gerar(e, GESTOR, TIPO_REPETE, ADMIN);
     await db.query('update public.agenda_agendamento_tipos set ativo = false where id = $1', [
       TIPO_REPETE,
     ]);
@@ -525,7 +534,7 @@ describe('reserva pelo link', () => {
 
   it('faixa própria do tipo, na hora de São Paulo', async () => {
     const e = await novaEmpresa();
-    const c = await gerar(e, GESTOR, TIPO_FAIXA);
+    const c = await gerar(e, GESTOR, TIPO_FAIXA, GESTOR);
     // 12h UTC = 9h em SP (dentro); 14h30 UTC = 11h30 SP (passa das 12h com 60 min).
     expect((await reservar(c.codigo, horario(3, 14, 30))).status).toBe('horario_indisponivel');
     expect((await reservar(c.codigo, horario(3, 11))).status).toBe('horario_indisponivel'); // 8h SP
@@ -1038,5 +1047,94 @@ describe('etapa da reunião (002)', () => {
 
   it('roda de novo sem erro (idempotente)', async () => {
     await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
+  });
+});
+
+describe('link de quem gera (003)', () => {
+  it('quem gera conduz: a página mostra a pessoa e a reserva fica na agenda dela', async () => {
+    const e = await novaEmpresa('Do Outro');
+    const c = await gerar(e, OUTRO, TIPO, null);
+    const p = await abrir(c.codigo);
+    expect(p.status).toBe('ok');
+    expect(p.interno).toMatchObject({ host_id: OUTRO });
+    // Reunião da Danielle no horário não ocupa a agenda de quem gerou o link.
+    const inicio = horario(6, 19);
+    await db.query(
+      `insert into public.meetings (tenant_id, host_id, title, scheduled_start_at, scheduled_end_at, room_name)
+       values ($1, $2, 'Da Danielle', $3::timestamptz, $3::timestamptz + interval '1 hour', 'meet_dani_003')`,
+      [CLIENTE_EMPRESA, HOST, inicio],
+    );
+    const r = await reservar(c.codigo, inicio);
+    expect(r.status).toBe('ok');
+    const { host_id } = await um<{ host_id: string }>(
+      'select host_id from public.agenda_agendamento_reservas where id = $1',
+      [(r as { reserva_id: string }).reserva_id],
+    );
+    expect(host_id).toBe(OUTRO);
+  });
+
+  it('a reunião de quem gerou ocupa o horário do link dele', async () => {
+    const inicio = horario(7, 19);
+    await db.query(
+      `insert into public.meetings (tenant_id, host_id, title, scheduled_start_at, scheduled_end_at, room_name)
+       values ($1, $2, 'Do Outro', $3::timestamptz, $3::timestamptz + interval '1 hour', 'meet_outro_003')`,
+      [CLIENTE_EMPRESA, OUTRO, inicio],
+    );
+    const c = await gerar(await novaEmpresa(), OUTRO, TIPO, null);
+    expect((await reservar(c.codigo, inicio)).status).toBe('horario_indisponivel');
+  });
+
+  it('outra pessoa gerar troca o link: o antigo para de abrir e o novo é de quem gerou', async () => {
+    const e = await novaEmpresa();
+    const daDani = await gerar(e);
+    const doGestor = await gerar(e, GESTOR, TIPO, GESTOR);
+    expect(doGestor.reutilizado).toBe(false);
+    expect(doGestor.codigo).not.toBe(daDani.codigo);
+    expect((await abrir(daDani.codigo)).status).toBe('convite_revogado');
+    expect((await abrir(doGestor.codigo)).interno).toMatchObject({ host_id: GESTOR });
+    // Pedir de novo com a mesma pessoa devolve o mesmo.
+    expect((await gerar(e, GESTOR, TIPO, GESTOR)).reutilizado).toBe(true);
+  });
+
+  it('desligar: quem conduz o link pode; outra pessoa sem permissão, não', async () => {
+    const e = await novaEmpresa();
+    await gerar(e); // da Danielle
+    expect(
+      (await falha('select public.agenda_agendamento_convite_revogar($1, $2, $3, $4)', [TIPO, e, 'x', OUTRO])).code,
+    ).toBe('42501');
+    const meu = await novaEmpresa();
+    await gerar(meu, OUTRO, TIPO, null);
+    const r = await um<{ r: { revogados: number } }>(
+      'select public.agenda_agendamento_convite_revogar($1, $2, $3, $4) as r',
+      [TIPO, meu, 'teste', OUTRO],
+    );
+    expect(r.r.revogados).toBe(1);
+  });
+
+  it('quem conduz o link não muda depois de gerado', async () => {
+    const e = await novaEmpresa();
+    const c = await gerar(e, OUTRO, TIPO, null);
+    expect(
+      (await falha('update public.agenda_agendamento_convites set host_id = $1 where codigo = $2', [HOST, c.codigo])).code,
+    ).toBe('42501');
+  });
+
+  it('o painel mostra quem conduz cada empresa', async () => {
+    const e = await novaEmpresa();
+    await gerar(e, OUTRO, TIPO, null);
+    const linha = await um<{ conduz_id: string; situacao: string }>(
+      'select conduz_id, situacao from public.agenda_agendamento_painel($1, $2) where tenant_id = $3',
+      [TIPO, [e], e],
+    );
+    expect(linha).toMatchObject({ conduz_id: OUTRO, situacao: 'link_enviado' });
+  });
+
+  it('tipo sem quem conduz por padrão (modelo): o link de quem gera funciona', async () => {
+    await db.query(
+      `insert into public.agenda_agendamento_tipos (id, codigo, nome, host_id)
+       values ('3b000000-0000-4000-8000-0000000000aa', 'modelo_sem_host', 'Modelo', null)`,
+    );
+    const c = await gerar(await novaEmpresa(), OUTRO, '3b000000-0000-4000-8000-0000000000aa', null);
+    expect((await abrir(c.codigo)).interno).toMatchObject({ host_id: OUTRO });
   });
 });

@@ -129,17 +129,20 @@ beforeEach(() => {
 });
 
 describe('acesso à seção', () => {
-  it('quem conduz vê o seu tipo; equipe sem permissão e sem tipo não entra', async () => {
+  it('toda a equipe vê o catálogo (tipos ligados) e não cria tipo; fora da equipe, não entra', async () => {
     state.user = mk({ id: DANI });
     const r = await get();
     expect(r.status).toBe(200);
     const j = await r.json();
     expect(j.tipos.map((t: { codigo: string }) => t.codigo)).toEqual(['kickoff_financeiro']);
-    expect(j.podeCriarTipo).toBe(false);
-    expect(j.equipe).toEqual([]);
+    expect(j).toMatchObject({ podeCriarTipo: false, gerencia: false, meId: DANI, equipe: [] });
 
     state.user = mk({ id: 'outro' });
-    expect((await get()).status).toBe(403);
+    const outro = await get();
+    expect(outro.status).toBe(200);
+    expect((await outro.json()).tipos).toHaveLength(1);
+    state.tipos = [{ ...LINHA_TIPO, ativo: false }];
+    expect((await (await get()).json()).tipos).toEqual([]);
     state.user = mk({ id: DANI, isStaff: false });
     expect((await get()).status).toBe(403);
   });
@@ -149,6 +152,7 @@ describe('acesso à seção', () => {
     const j = await (await get()).json();
     expect(j).toMatchObject({
       podeCriarTipo: true,
+      gerencia: true,
       equipe: [{ id: DANI, nome: 'Danielle' }],
       endereco: { ok: true },
     });
@@ -170,12 +174,37 @@ describe('empresas do tipo', () => {
     state.user = mk({ id: DANI });
     const base = { da_carteira: true, inicio: null, fim: null, reuniao_id: null, link: null };
     state.respostaRpc.agenda_agendamento_painel = [
-      { ...base, tenant_id: 't1', empresa: 'Sem link', situacao: 'sem_link', reserva_id: null, pelo_link: false },
-      { ...base, tenant_id: 't2', empresa: 'Pela equipe', situacao: 'agendado', reserva_id: 'r2', pelo_link: false },
-      { ...base, tenant_id: 't3', empresa: 'Pelo link', situacao: 'agendado', reserva_id: 'r3', pelo_link: true },
+      {
+        ...base,
+        tenant_id: 't1',
+        empresa: 'Sem link',
+        situacao: 'sem_link',
+        reserva_id: null,
+        pelo_link: false,
+      },
+      {
+        ...base,
+        tenant_id: 't2',
+        empresa: 'Pela equipe',
+        situacao: 'agendado',
+        reserva_id: 'r2',
+        pelo_link: false,
+      },
+      {
+        ...base,
+        tenant_id: 't3',
+        empresa: 'Pelo link',
+        situacao: 'agendado',
+        reserva_id: 'r3',
+        pelo_link: true,
+      },
     ];
     const j = await (await get(`?tipo=${TIPO}`)).json();
-    expect(j.empresas.map((e: { peloLink: boolean | null }) => e.peloLink)).toEqual([null, false, true]);
+    expect(j.empresas.map((e: { peloLink: boolean | null }) => e.peloLink)).toEqual([
+      null,
+      false,
+      true,
+    ]);
   });
 });
 
@@ -202,8 +231,49 @@ describe('ações', () => {
         p_tenant_id: EMPRESA,
         p_base: 'https://agenda.legacy.com.br',
         p_usuario: DANI,
+        p_host: DANI,
       },
     });
+  });
+
+  it('o link é de quem gera; só quem gerencia gera para outra pessoa conduzir', async () => {
+    state.respostaRpc.agenda_agendamento_convite_gerar = {
+      codigo: 'c',
+      link: 'l',
+      expira_em: 'e',
+      reutilizado: false,
+    };
+    const HYGOR = '0d000000-0000-4000-8000-000000000001';
+    state.user = mk({ id: HYGOR });
+    expect((await post({ acao: 'gerar', tipoId: TIPO, tenantId: EMPRESA })).status).toBe(200);
+    expect(state.rpc[0].args).toMatchObject({ p_usuario: HYGOR, p_host: HYGOR });
+    expect(
+      (await post({ acao: 'gerar', tipoId: TIPO, tenantId: EMPRESA, hostId: DANI })).status,
+    ).toBe(403);
+    state.user = mk({ id: HYGOR, isAdmin: true });
+    state.rpc = [];
+    expect(
+      (await post({ acao: 'gerar', tipoId: TIPO, tenantId: EMPRESA, hostId: DANI })).status,
+    ).toBe(200);
+    expect(state.rpc[0].args).toMatchObject({ p_usuario: HYGOR, p_host: DANI });
+  });
+
+  it('quem não gerencia vê no painel só as suas empresas', async () => {
+    const HYGOR = '0d000000-0000-4000-8000-000000000001';
+    const base = { inicio: null, fim: null, reuniao_id: null, link: null, situacao: 'sem_link' };
+    state.respostaRpc.agenda_agendamento_painel = [
+      { ...base, tenant_id: 't1', empresa: 'Da carteira', da_carteira: true },
+      { ...base, tenant_id: 't2', empresa: 'Minha', da_carteira: false, conduz_id: HYGOR },
+      { ...base, tenant_id: 't3', empresa: 'Da Dani', da_carteira: false, conduz_id: DANI },
+    ];
+    state.user = mk({ id: HYGOR });
+    const j = await (await get(`?tipo=${TIPO}&de=${DANI}`)).json();
+    expect(j.empresas.map((e: { empresa: string }) => e.empresa)).toEqual(['Da carteira', 'Minha']);
+    expect(state.rpc[0].args.p_carteira_de).toBe(HYGOR);
+    state.user = mk({ id: HYGOR, isAdmin: true });
+    state.rpc = [];
+    expect((await (await get(`?tipo=${TIPO}&de=${DANI}`)).json()).empresas).toHaveLength(3);
+    expect(state.rpc[0].args.p_carteira_de).toBe(DANI);
   });
 
   it('sem o endereço oficial, gerar é recusado antes do banco', async () => {
@@ -236,9 +306,11 @@ describe('ações', () => {
     });
   });
 
-  it('quem não gere o tipo não gera link; ação desconhecida é 400', async () => {
+  it('tipo desligado não gera link; ação desconhecida é 400', async () => {
     state.user = mk({ id: 'outro', capacidades: ['kickoff_impulsao.manage'] });
-    expect((await post({ acao: 'gerar', tipoId: TIPO, tenantId: EMPRESA })).status).toBe(403);
+    state.tipos = [{ ...LINHA_TIPO, ativo: false }];
+    expect((await post({ acao: 'gerar', tipoId: TIPO, tenantId: EMPRESA })).status).toBe(422);
+    state.tipos = [LINHA_TIPO];
     state.user = mk({ id: DANI });
     expect((await post({ acao: 'apagar' })).status).toBe(400);
     expect((await post({ acao: 'gerar', tipoId: 'x', tenantId: EMPRESA })).status).toBe(400);

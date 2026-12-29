@@ -23,10 +23,8 @@ export async function gestorDeAgendamentos(): Promise<
       }),
     };
   }
-  const tipos = tiposVisiveis(a.user, todos);
-  if (!tipos.length && !gerenciaAgendamentos(a.user))
-    return { res: new NextResponse('Não autorizado', { status: 403 }) };
-  return { user: a.user, tipos };
+  // Toda a equipe entra: quem ainda não conduz nenhum cria o seu.
+  return { user: a.user, tipos: tiposVisiveis(a.user, todos) };
 }
 
 /** Resultado -> resposta HTTP (erro em texto, como o resto da agenda). */
@@ -36,16 +34,14 @@ export function responder<T>(r: Resultado<T>, corpo?: (d: T) => unknown): NextRe
 }
 
 /**
- * A seção existe para a pessoa? (para a entrada na agenda e a página). Quem
- * gerencia agendamentos vê sempre; quem conduz algum tipo, também. Falha ao ler
- * os tipos = não mostra (a agenda continua funcionando).
+ * A seção existe para a pessoa? Para toda a equipe: cada um cria o seu link de
+ * agendamento. Falha ao ler os tipos = não mostra (a agenda continua funcionando).
  */
 export async function podeVerAgendamentos(user: CurrentUser | null): Promise<boolean> {
   if (!user?.isStaff) return false;
   if (gerenciaAgendamentos(user)) return true;
   try {
-    const tipos = await listarTipos();
-    return !!tipos && tiposVisiveis(user, tipos).length > 0;
+    return (await listarTipos()) !== null;
   } catch {
     return false;
   }

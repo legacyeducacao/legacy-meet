@@ -6,12 +6,11 @@ import { podeVerAgendamentos } from '@/lib/agendamento/rota';
 
 export const dynamic = 'force-dynamic';
 
-/** Seção "Agendamentos pelo link": admin, quem tem a permissão e quem conduz algum tipo. */
+/** "Links de agendamento": toda a equipe (cada um cria o seu). */
 export default async function Page() {
   const user = await getCurrentUser();
   if (!user) redirect('/login?next=/agenda/agendamentos');
   if (!user.isStaff) redirect('/sem-acesso');
-  // Quem não gere nenhum agendamento não fica sabendo que a seção existe.
   if (!(await podeVerAgendamentos(user))) notFound();
   return (
     <AppShell>

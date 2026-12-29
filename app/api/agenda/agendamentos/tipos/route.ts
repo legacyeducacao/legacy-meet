@@ -5,7 +5,7 @@ import { gestorDeAgendamentos, responder } from '@/lib/agendamento/rota';
 
 export const dynamic = 'force-dynamic';
 
-/** Cria um tipo de agendamento (só admin). */
+/** Cria um tipo de agendamento: o próprio, ou de outra pessoa para quem gerencia. */
 export async function POST(req: NextRequest) {
   const g = await gestorDeAgendamentos();
   if (g.res) return g.res;
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   }));
 }
 
-/** { id, ...campos }: muda a configuração (quem conduz e "uma vez por empresa": só admin). */
+/** { id, ...campos }: muda a configuração (quem conduz e a etapa da casa: só quem gerencia). */
 export async function PATCH(req: NextRequest) {
   const g = await gestorDeAgendamentos();
   if (g.res) return g.res;
