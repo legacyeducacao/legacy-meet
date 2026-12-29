@@ -62,6 +62,8 @@ export function AgendamentosEquipe() {
   const [configurando, setConfigurando] = React.useState<string | null>(null);
   const [criando, setCriando] = React.useState(false);
   const [gerando, setGerando] = React.useState(false);
+  // Ao fechar o modal de gerar link, o acompanhamento recarrega.
+  const [versao, setVersao] = React.useState(0);
 
   // ?aba=tipos|impulsao abre a aba; ?aba=tipos&novo=1 abre a criação de tipo.
   React.useEffect(() => {
@@ -179,6 +181,7 @@ export function AgendamentosEquipe() {
           equipe={inicio.equipe}
           podeGerarLink={inicio.endereco.ok}
           gerarLink={() => setGerando(true)}
+          versao={versao}
         />
       )}
 
@@ -221,7 +224,10 @@ export function AgendamentosEquipe() {
       {inicio && (
         <GerarLinkDeAgendamento
           aberto={gerando}
-          fechar={() => setGerando(false)}
+          fechar={() => {
+            setGerando(false);
+            setVersao((v) => v + 1);
+          }}
           tipos={tipos}
           meId={inicio.meId}
           podeKickoff={inicio.podeKickoff}

@@ -4,15 +4,22 @@ import { NextRequest } from 'next/server';
 // Rotas PÚBLICAS do agendamento pessoal. O servidor é simulado: aqui se testa a
 // casca HTTP (origem, cabeçalhos, 503). O servidor está em lib/agendamento/servidor.test.ts.
 const state = vi.hoisted(() => ({
-  abrir: [] as Array<{ codigo: unknown; origem: string }>,
+  abrir: [] as Array<{ codigo: unknown; origem: string; contar?: boolean }>,
   reservar: [] as Array<{ codigo: unknown; origem: string; corpo: Record<string, unknown> }>,
   resposta: null as unknown,
+  usuario: null as null | { isStaff: boolean },
 }));
 
+vi.mock('@/lib/auth', () => ({ getCurrentUser: async () => state.usuario }));
 vi.mock('@/lib/agendamento/dependencias', () => ({ dependenciasPadrao: () => ({}) }));
 vi.mock('@/lib/agendamento/servidor', () => ({
-  abrirAgendamento: async (_d: unknown, codigo: unknown, origem: string) => {
-    state.abrir.push({ codigo, origem });
+  abrirAgendamento: async (
+    _d: unknown,
+    codigo: unknown,
+    origem: string,
+    opcoes?: { contarAbertura?: boolean },
+  ) => {
+    state.abrir.push({ codigo, origem, contar: opcoes?.contarAbertura });
     return state.resposta;
   },
   reservarPeloLink: async (
@@ -51,6 +58,7 @@ const post = (body: unknown) =>
 beforeEach(() => {
   state.abrir = [];
   state.reservar = [];
+  state.usuario = null;
   state.resposta = { status: 'convite_invalido' };
   vi.unstubAllEnvs();
   process.env.KICKOFF_ORIGEM_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres';
@@ -67,6 +75,15 @@ describe('GET /api/agendar/[codigo]', () => {
     expect(state.abrir[0].origem).not.toContain('203.0.113.7');
     expect(res.headers.get('cache-control')).toContain('no-store');
     expect(res.headers.get('x-robots-tag')).toContain('noindex');
+  });
+
+  it('conta a abertura só quando quem abre não é da equipe', async () => {
+    await get();
+    state.usuario = { isStaff: false };
+    await get();
+    state.usuario = { isStaff: true };
+    await get();
+    expect(state.abrir.map((x) => x.contar)).toEqual([true, true, false]);
   });
 
   it('falha técnica: 503 com mensagem genérica', async () => {

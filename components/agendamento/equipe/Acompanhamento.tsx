@@ -159,6 +159,7 @@ export function Acompanhamento({
   equipe,
   podeGerarLink,
   gerarLink,
+  versao = 0,
 }: {
   tipos: TipoDeAgendamento[];
   gerencia: boolean;
@@ -166,6 +167,8 @@ export function Acompanhamento({
   equipe: Pessoa[];
   podeGerarLink: boolean;
   gerarLink: () => void;
+  /** Muda quando um link é gerado fora daqui (o modal): recarrega a lista. */
+  versao?: number;
 }) {
   const [linhas, setLinhas] = React.useState<LinhaAcompanhada[] | null>(null);
   const [erro, setErro] = React.useState('');
@@ -176,7 +179,10 @@ export function Acompanhamento({
   const [aberta, setAberta] = React.useState<LinhaAcompanhada | null>(null);
   const agora = React.useMemo(() => new Date(), [linhas]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const pedido = React.useRef(0);
   const carregar = React.useCallback(() => {
+    // Só a resposta do último pedido vale (trocar o filtro rápido não mistura listas).
+    const este = ++pedido.current;
     const q = new URLSearchParams({ acompanhar: '1' });
     if (gerencia && de !== TODOS) q.set('de', de);
     fetch(`/api/agenda/agendamentos?${q}`)
@@ -186,11 +192,16 @@ export function Acompanhamento({
           : Promise.reject(new Error(await textoErro(r))),
       )
       .then((j) => {
+        if (este !== pedido.current) return;
         setLinhas(j.empresas);
         setErro('');
       })
-      .catch((e) => setErro(e instanceof Error ? e.message : 'Não foi possível carregar'));
-  }, [gerencia, de]);
+      .catch((e) => {
+        if (este !== pedido.current) return;
+        setErro(e instanceof Error ? e.message : 'Não foi possível carregar');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gerencia, de, versao]);
   React.useEffect(carregar, [carregar]);
 
   // Mantém o painel lateral com os dados novos depois de uma ação.
@@ -432,14 +443,19 @@ function DetalheDaEmpresa({
 
   React.useEffect(() => {
     if (!linha) return;
+    let valendo = true;
     setHistoria(null);
     const q = new URLSearchParams({ historia: '1', tipo: linha.tipoId, tenant: linha.tenantId });
     fetch(`/api/agenda/agendamentos?${q}`)
       .then(async (r) =>
         r.ok ? ((await r.json()) as { eventos: EventoDaHistoria[] }).eventos : [],
       )
-      .then(setHistoria)
-      .catch(() => setHistoria([]));
+      .then((e) => valendo && setHistoria(e))
+      .catch(() => valendo && setHistoria([]));
+    // Outra empresa aberta antes da resposta: a resposta velha é descartada.
+    return () => {
+      valendo = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chave]);
 

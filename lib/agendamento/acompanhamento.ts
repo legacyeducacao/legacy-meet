@@ -9,6 +9,8 @@ import type { SituacaoNoPainel } from './equipeRegras';
 export const DIAS_PARADO = 5;
 /** Link que vence em até este tanto de dias = avisar. */
 export const DIAS_PARA_VENCER = 7;
+/** Faltou, cancelado ou link vencido sem nada novo: depois disso sai de "precisa de você". */
+export const DIAS_NA_ATENCAO = 30;
 
 export interface LinhaAcompanhada {
   tipoId: string;
@@ -108,6 +110,13 @@ function diaCurto(iso: string): string {
 
 const temLink = (l: LinhaAcompanhada) => !!l.link && !l.linkExpirado;
 
+/** Encerrado há mais de DIAS_NA_ATENCAO dias, sem link valendo: ninguém mais precisa agir. */
+function esquecido(l: LinhaAcompanhada, agora: Date): boolean {
+  if (temLink(l)) return false;
+  const ref = l.atualizadoEm ?? l.linkExpiraEm ?? l.inicio;
+  return !!ref && diasEntre(new Date(ref), agora) > DIAS_NA_ATENCAO;
+}
+
 /** A leitura de uma empresa: situação em português, se precisa de alguém e o próximo passo. */
 export function lerEmpresa(l: LinhaAcompanhada, agora: Date): Leitura {
   const ag = agora.getTime();
@@ -135,7 +144,7 @@ export function lerEmpresa(l: LinhaAcompanhada, agora: Date): Leitura {
     case 'faltou':
       return {
         grupo: 'encerrado',
-        atencao: true,
+        atencao: !esquecido(l, agora),
         estado: l.inicio ? `Faltou à reunião de ${diaCurto(l.inicio)}` : 'Faltou à reunião',
         passo: temLink(l)
           ? 'Chame o cliente: o mesmo link serve para marcar outro horário'
@@ -145,7 +154,7 @@ export function lerEmpresa(l: LinhaAcompanhada, agora: Date): Leitura {
     case 'cancelado':
       return {
         grupo: 'encerrado',
-        atencao: true,
+        atencao: !esquecido(l, agora),
         estado: l.inicio ? `Reunião de ${diaCurto(l.inicio)} cancelada` : 'Reunião cancelada',
         passo: temLink(l)
           ? 'Reenvie o link para o cliente marcar outro horário'
@@ -203,7 +212,7 @@ export function lerEmpresa(l: LinhaAcompanhada, agora: Date): Leitura {
     default:
       return {
         grupo: 'encerrado',
-        atencao: true,
+        atencao: !esquecido(l, agora),
         estado: l.link ? 'Link vencido' : 'Sem link em vigor',
         passo: 'Gere um link novo e envie',
         ordem: 2,

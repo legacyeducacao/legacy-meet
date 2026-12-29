@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ContextoAgenda } from '@/lib/agenda-engine';
 import type { CriarReunioesInput, CriarReunioesResult } from '@/lib/meetingsCore';
 import { abrirAgendamento, reservarPeloLink, type Dependencias } from './servidor';
@@ -125,6 +125,29 @@ describe('abrir o link', () => {
       fn: 'agenda_agendamento_publico_convite',
       args: { p_codigo: CODIGO, p_origem: 'ip:a' },
     });
+  });
+
+  it('conta a abertura antes de responder; erro do banco vai ao log e a página abre', async () => {
+    const m = montar({ agenda_agendamento_publico_convite: pagina() });
+    await abrirAgendamento(m.d, CODIGO, 'ip:a');
+    expect(m.chamadas.filter((c) => c.fn === 'agenda_agendamento_registrar_abertura')).toEqual([
+      { fn: 'agenda_agendamento_registrar_abertura', args: { p_codigo: CODIGO } },
+    ]);
+
+    const semContar = montar({ agenda_agendamento_publico_convite: pagina() });
+    await abrirAgendamento(semContar.d, CODIGO, 'ip:a', { contarAbertura: false });
+    expect(semContar.chamadas.some((c) => c.fn === 'agenda_agendamento_registrar_abertura')).toBe(
+      false,
+    );
+
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const comErro = montar(
+      { agenda_agendamento_publico_convite: pagina() },
+      { erroEm: 'agenda_agendamento_registrar_abertura' },
+    );
+    expect(await abrirAgendamento(comErro.d, CODIGO, 'ip:a')).toMatchObject({ status: 'ok' });
+    expect(log).toHaveBeenCalledWith('[agendamento] falha ao registrar a abertura:', 'falhou');
+    log.mockRestore();
   });
 
   it('em "disponivel" devolve os horários livres, sem nada do "interno"', async () => {

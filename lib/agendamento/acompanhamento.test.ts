@@ -119,6 +119,20 @@ describe('o que cada empresa precisa', () => {
     );
   });
 
+  it('encerrado há mais de 30 dias e sem link novo sai de "precisa de você"', () => {
+    const antigo = { atualizadoEm: '2026-11-20T12:00:00Z', linkExpirado: true };
+    expect(lerEmpresa(linha({ situacao: 'cancelado', ...antigo }), AGORA).atencao).toBe(false);
+    expect(lerEmpresa(linha({ situacao: 'faltou', ...antigo }), AGORA).atencao).toBe(false);
+    expect(lerEmpresa(linha({ situacao: 'sem_link', ...antigo }), AGORA).atencao).toBe(false);
+    // Com link novo valendo, continua pedindo ação.
+    expect(
+      lerEmpresa(
+        linha({ situacao: 'cancelado', atualizadoEm: '2026-11-20T12:00:00Z', link: 'x' }),
+        AGORA,
+      ).atencao,
+    ).toBe(true);
+  });
+
   it('sem link valendo: gerar outro', () => {
     expect(lerEmpresa(linha({ situacao: 'sem_link', linkExpirado: true }), AGORA)).toMatchObject({
       atencao: true,
