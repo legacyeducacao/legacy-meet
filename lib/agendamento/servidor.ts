@@ -152,12 +152,16 @@ export async function abrirAgendamento(
   d: Dependencias,
   codigoBruto: unknown,
   origem: string,
+  opcoes: { contarAbertura?: boolean } = {},
 ): Promise<RespostaDaPagina | null> {
   const codigo = normalizarCodigo(codigoBruto);
   if (!ehCodigoDeConvite(codigo)) return { status: 'convite_invalido' };
   const a = await abrirNoBanco(d, codigo, origem);
   if (!a) return null;
   if ('recusa' in a) return a.recusa;
+  // O cliente abriu o link: a equipe vê no acompanhamento. Roda junto com os
+  // horários e é esperado antes de responder; falhar aqui não tira a página.
+  const registro = opcoes.contarAbertura === false ? null : registrarAbertura(d, codigo);
   try {
     const horarios = a.bruto.situacao === 'disponivel' ? await horariosLivresDoLink(d, a) : [];
     return montarPagina(a, horarios);
@@ -167,6 +171,21 @@ export async function abrirAgendamento(
       e instanceof Error ? e.message : e,
     );
     return null;
+  } finally {
+    await registro;
+  }
+}
+
+/** Conta a abertura do link. Nunca lança: o erro vai para o log. */
+async function registrarAbertura(d: Dependencias, codigo: string): Promise<void> {
+  try {
+    const { error } = await d.rpc('agenda_agendamento_registrar_abertura', { p_codigo: codigo });
+    if (error) console.error('[agendamento] falha ao registrar a abertura:', error.message);
+  } catch (e) {
+    console.error(
+      '[agendamento] falha ao registrar a abertura:',
+      e instanceof Error ? e.message : e,
+    );
   }
 }
 

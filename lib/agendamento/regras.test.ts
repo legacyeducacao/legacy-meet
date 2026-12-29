@@ -58,7 +58,13 @@ describe('horários do link', () => {
     const curto = horariosDoLink(ctx(), { ...REGRAS, horizonteDias: 180, passoMin: 5 }, [], AGORA);
     expect(doDia(curto, '2027-07-02')).toHaveLength(79); // 9h30 a 16h, de 5 em 5 min
     expect(
-      horarioOferecido(sp('2027-07-02T15:55'), ctx(), { ...REGRAS, horizonteDias: 180, passoMin: 5 }, [], AGORA),
+      horarioOferecido(
+        sp('2027-07-02T15:55'),
+        ctx(),
+        { ...REGRAS, horizonteDias: 180, passoMin: 5 },
+        [],
+        AGORA,
+      ),
     ).toBe(true);
   }, 30_000); // caso extremo (~52 mil candidatos): sozinho leva < 1 s, mas a suíte cheia em paralelo passa dos 5 s padrão
 

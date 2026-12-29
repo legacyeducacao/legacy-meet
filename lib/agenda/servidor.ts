@@ -26,7 +26,9 @@ import { funcaoParaSetor } from '@/lib/comercial/funcao';
 import { editavelEmAndamento, podeAlterarReuniao } from './regras';
 import type { Calendario, EventoDTO, FeriadoDTO, StatusReuniao } from './tipos';
 import { sessaoParaEvento, type LinhaSessaoTurma } from './turmas';
-import { etapasDasReunioes, responsaveisDaCasaFinanceira } from './etapas';
+import { codigosDoAgendamento, etapasDasReunioes, responsaveisDaCasaFinanceira } from './etapas';
+import { ehKickoffLegado } from './filtros';
+import { equipeDaFinanceira, reunioesDaFinanceira } from './financeira';
 
 export const FUSO = 'America/Sao_Paulo';
 
@@ -165,7 +167,7 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
       .limit(3000);
 
   const propria = executores.includes(user.id);
-  const [donos, coAnfitriao, financeiro] = await Promise.all([
+  const [donos, coAnfitriao, financeiro, daEquipeFinanceira] = await Promise.all([
     base().in('host_id', executores),
     propria
       ? admin.from('meet_meeting_hosts').select('meeting_id').eq('user_id', user.id)
@@ -175,6 +177,8 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     propria
       ? admin.from('client_tenants').select('id').eq('executor_financeiro_id', user.id)
       : Promise.resolve({ data: [] as { id: string }[] }),
+    // Executoria Financeira: toda a equipe vê as reuniões da Financeira (só para ver, se não convidada).
+    propria ? equipeDaFinanceira().then((e) => e.has(user.id)).catch(() => false) : Promise.resolve(false),
   ]);
   if (donos.error) throw new Error(donos.error.message);
   let linhas = (donos.data ?? []) as unknown as LinhaReuniao[];
@@ -183,6 +187,8 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     linhas = [...linhas, ...novas.filter((l) => !vistos.has(l.id))];
   };
   const extras = ((coAnfitriao.data ?? []) as { meeting_id: string }[]).map((x) => x.meeting_id);
+  // Reuniões que são da pessoa (dona, anfitriã adicional ou do cliente dela na Financeira).
+  const daPessoa = new Set([...linhas.filter((l) => l.host_id === user.id).map((l) => l.id), ...extras]);
   if (extras.length) {
     const { data } = await base().in('id', extras.slice(0, 500));
     juntar((data ?? []) as unknown as LinhaReuniao[]);
@@ -191,9 +197,26 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
   if (clientesFinanceiro.length) {
     const { data } = await base().in('tenant_id', clientesFinanceiro.slice(0, 200));
     juntar((data ?? []) as unknown as LinhaReuniao[]);
+    for (const l of (data ?? []) as unknown as LinhaReuniao[]) daPessoa.add(l.id);
+  }
+
+  if (daEquipeFinanceira) {
+    const vistos = new Set(linhas.map((l) => l.id));
+    const daCasa = (await reunioesDaFinanceira()).filter((id) => !vistos.has(id));
+    for (let i = 0; i < daCasa.length; i += 200) {
+      const { data } = await base().in('id', daCasa.slice(i, i + 200));
+      juntar((data ?? []) as unknown as LinhaReuniao[]);
+    }
   }
 
   const ids = linhas.map((l) => l.id);
+  // Nomes de quem foi convidado (anfitriãs adicionais).
+  const convidados = [...new Set(linhas.flatMap((l) => (l.meet_meeting_hosts ?? []).map((h) => h.user_id)))];
+  const nomes = new Map<string, string>();
+  for (let i = 0; i < convidados.length; i += 200) {
+    const { data } = await admin.from('users').select('id, name').in('id', convidados.slice(i, i + 200));
+    for (const u of (data ?? []) as Array<{ id: string; name: string | null }>) nomes.set(u.id, u.name?.trim() || 'Sem nome');
+  }
   const rotulos = new Map<string, string | null>();
   const deGrupo = new Set<string>();
   for (let i = 0; i < ids.length; i += 200) {
@@ -207,20 +230,35 @@ export async function listarReunioes(user: Usuario, executores: string[], de: Da
     }
   }
   // Sessões de kickoff do Impulsão (reuniões marcadas em agenda_kickoff_sessoes).
-  const [kickoffs, etapas, casaFinanceira] = await Promise.all([
+  const [kickoffs, etapas, casaFinanceira, codigos] = await Promise.all([
     sessoesDeKickoff(ids),
     etapasDasReunioes(ids),
     responsaveisDaCasaFinanceira(linhas.map((l) => l.tenant_id ?? '')),
+    codigosDoAgendamento(ids),
   ]);
   const gerenciaKickoff = podeGerenciarKickoff({ isStaff: user.isStaff ?? false, isAdmin: user.isAdmin, capacidades: user.capacidades });
   return linhas
     .filter((l) => new Date(l.scheduled_end_at ?? l.scheduled_start_at).getTime() > de.getTime())
     .map((l) => {
       const ev = reuniaoParaEvento(l, user, rotulos.get(l.id));
+      // Agenda de colega: só para ver. Sem o link da sala (nem entrar, nem copiar).
+      if (!user.isAdmin && !daPessoa.has(l.id) && !ev.podeEditar && !ev.podeEditarEmAndamento) delete ev.roomName;
       const kickoff = kickoffs.get(l.id);
       if (kickoff) return marcarEventoKickoff(ev, kickoff, gerenciaKickoff);
       ev.etapa = etapas.get(l.id) ?? null;
+      ev.participantes = (l.meet_meeting_hosts ?? [])
+        .filter((h) => h.user_id !== l.host_id)
+        .map((h) => ({ id: h.user_id, nome: nomes.get(h.user_id) ?? 'Sem nome' }));
+      // Convidar usa a mesma regra de editar a reunião: quem conduz ou admin.
+      ev.podeConvidar =
+        (user.isAdmin || l.host_id === user.id) && (l.status === 'scheduled' || l.status === 'live');
       const responsaveis = l.tenant_id ? casaFinanceira.get(l.tenant_id) : undefined;
+      ev.kickoffLegado = ehKickoffLegado({
+        titulo: l.title,
+        produto: l.client_tenants?.produto,
+        codigo: codigos.get(l.id),
+        daFinanceira: !!ev.etapa || (!!responsaveis && responsaveis.has(l.host_id)),
+      });
       ev.podeMarcarEtapa =
         ev.setor === 'executoria' &&
         !!responsaveis &&

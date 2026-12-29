@@ -43,7 +43,10 @@ export function DetalhesEvento({
   onUltimaReuniao,
   onNoShow,
   onEtapa,
+  equipeDaReuniao,
 }: {
+  /** Quem da equipe participa (e convidar), já montado pela agenda. */
+  equipeDaReuniao?: React.ReactNode;
   /** Marca (ou desmarca) a etapa da casa que a reunião cumpre. */
   onEtapa?: (etapa: EtapaDaReuniao | null) => void;
   onRemoverBloqueio: () => void;
@@ -172,6 +175,7 @@ export function DetalhesEvento({
             </li>
           )}
         </ul>
+        {reuniao && !kickoff && equipeDaReuniao}
         {/* Atalho da equipe para a sala Zoom (só quem gerencia kickoffs recebe evento.kickoff). */}
         {kickoff && evento.kickoff && evento.status === 'scheduled' && (
           <div className="space-y-1 pt-1">

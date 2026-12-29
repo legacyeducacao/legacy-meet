@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { corpo } from '@/lib/agenda/rota';
-import { acaoNoLink, cancelarAgendamento, painelDoTipo } from '@/lib/agendamento/equipe';
+import {
+  acaoNoLink,
+  acompanhamento,
+  cancelarAgendamento,
+  historiaDaEmpresa,
+  painelDoTipo,
+} from '@/lib/agendamento/equipe';
 import { gestorDeAgendamentos, responder } from '@/lib/agendamento/rota';
 import { gerenciaAgendamentos } from '@/lib/agendamento/equipeRegras';
 import { enderecoPublico } from '@/lib/kickoff/enderecoPublico';
@@ -18,7 +24,19 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const g = await gestorDeAgendamentos();
   if (g.res) return g.res;
-  const tipo = req.nextUrl.searchParams.get('tipo');
+  const q = req.nextUrl.searchParams;
+  // ?acompanhar=1[&de=<pessoa>]: empresas com link ou agendamento, de todos os tipos.
+  if (q.get('acompanhar'))
+    return responder(await acompanhamento(g.user, q.get('de')), (empresas) => ({ empresas }));
+  // ?historia=1&tipo=<id>&tenant=<id>: o que aconteceu com a empresa.
+  if (q.get('historia'))
+    return responder(
+      await historiaDaEmpresa(g.user, q.get('tipo'), q.get('tenant')),
+      (eventos) => ({
+        eventos,
+      }),
+    );
+  const tipo = q.get('tipo');
   if (!tipo) {
     const e = enderecoPublico();
     const gerencia = gerenciaAgendamentos(g.user);

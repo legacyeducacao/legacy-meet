@@ -48,9 +48,9 @@ export async function GET(req: NextRequest) {
   if (isNaN(de.getTime()) || isNaN(ate.getTime()) || ate <= de) return new NextResponse('Período inválido', { status: 400 });
   if (ate.getTime() - de.getTime() > 120 * 86_400_000) return new NextResponse('Período longo demais', { status: 400 });
 
-  // Executor vê a própria agenda; admin (gestor) pode ver a de outros.
+  // A própria agenda e, só para ver, a de colegas (sem o link da sala; ver listarReunioes).
   const pedidos = (req.nextUrl.searchParams.get('executores') ?? '').split(',').filter(Boolean);
-  const executores = user.isAdmin && pedidos.length ? [...new Set(pedidos)].slice(0, 30) : [user.id];
+  const executores = pedidos.length ? [...new Set(pedidos)].slice(0, 30) : [user.id];
 
   try {
     const [reunioes, bloqueios, feriados, turmas] = await Promise.all([

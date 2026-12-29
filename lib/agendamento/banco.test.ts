@@ -225,6 +225,7 @@ beforeAll(async () => {
   // 002 depois dos tipos: ela marca o kickoff_financeiro como etapa 1 da Financeira.
   await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
   await db.exec(sqlDoRepo('integracoes/agendamento/003_link_de_quem_gera.sql'));
+  await db.exec(sqlDoRepo('integracoes/agendamento/004_acompanhamento.sql'));
 }, 60_000);
 
 afterAll(async () => {
@@ -253,6 +254,7 @@ describe('migration', () => {
     // Em produção 001 não roda de novo; aqui, as que vêm depois voltam por cima.
     await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
     await db.exec(sqlDoRepo('integracoes/agendamento/003_link_de_quem_gera.sql'));
+    await db.exec(sqlDoRepo('integracoes/agendamento/004_acompanhamento.sql'));
   });
 
   it('as tabelas e as funções do link ficam fechadas para anon e authenticated', async () => {
@@ -943,9 +945,16 @@ describe('painel da equipe (agenda_agendamento_painel)', () => {
 describe('etapa da reunião (002)', () => {
   type Etapa = { casa: string; etapa_id: number; origem: string };
   const etapaDe = async (meeting: string) =>
-    um<Etapa>('select casa, etapa_id, origem from public.agenda_reuniao_etapa where meeting_id = $1', [meeting]);
+    um<Etapa>(
+      'select casa, etapa_id, origem from public.agenda_reuniao_etapa where meeting_id = $1',
+      [meeting],
+    );
   let salasEtapa = 0;
-  async function reuniaoDaEquipe(tenant: string, inicio: string, status = 'scheduled'): Promise<string> {
+  async function reuniaoDaEquipe(
+    tenant: string,
+    inicio: string,
+    status = 'scheduled',
+  ): Promise<string> {
     salasEtapa += 1;
     const fim = new Date(new Date(inicio).getTime() + 3_600_000).toISOString();
     return (
@@ -957,9 +966,13 @@ describe('etapa da reunião (002)', () => {
     ).id;
   }
   const definir = (meeting: string, casa: string | null, etapa: number | null) =>
-    db.query('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [meeting, casa, etapa, HOST]);
-  const situacaoNoPlan = async (tenant: string) =>
-    (await doPlan(EXECUTOR_PLAN, [tenant]))[0];
+    db.query('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [
+      meeting,
+      casa,
+      etapa,
+      HOST,
+    ]);
+  const situacaoNoPlan = async (tenant: string) => (await doPlan(EXECUTOR_PLAN, [tenant]))[0];
   const daEmpresa = async (tenant: string) =>
     (
       await um<{ r: Record<string, unknown> }>(
@@ -973,7 +986,11 @@ describe('etapa da reunião (002)', () => {
       await um('select casa, etapa_id from public.agenda_agendamento_tipos where id = $1', [TIPO]),
     ).toEqual({ casa: 'financeira', etapa_id: 1 });
     const a = await empresaAgendada();
-    expect(await etapaDe(a.meeting)).toMatchObject({ casa: 'financeira', etapa_id: 1, origem: 'agendamento' });
+    expect(await etapaDe(a.meeting)).toMatchObject({
+      casa: 'financeira',
+      etapa_id: 1,
+      origem: 'agendamento',
+    });
     // Tipo sem etapa não marca nada.
     const b = await empresaAgendada(TIPO_REPETE);
     expect(await etapaDe(b.meeting)).toBeUndefined();
@@ -986,16 +1003,24 @@ describe('etapa da reunião (002)', () => {
     expect(await etapaDe(meeting)).toMatchObject({ origem: 'equipe' });
 
     const l = (
-      await db.query<{ situacao: string; pelo_link: boolean; reuniao_id: string; participante_nome: string }>(
-        'select * from public.agenda_agendamento_painel($1, $2)',
-        [TIPO, [tenant]],
-      )
+      await db.query<{
+        situacao: string;
+        pelo_link: boolean;
+        reuniao_id: string;
+        participante_nome: string;
+      }>('select * from public.agenda_agendamento_painel($1, $2)', [TIPO, [tenant]])
     ).rows[0];
     expect(l).toMatchObject({ situacao: 'realizado', pelo_link: false, reuniao_id: meeting });
     expect(l.participante_nome).toMatch(/Feito fora do link/);
-    expect(await situacaoNoPlan(tenant)).toMatchObject({ situacao: 'realizado', reuniao_id: meeting });
+    expect(await situacaoNoPlan(tenant)).toMatchObject({
+      situacao: 'realizado',
+      reuniao_id: meeting,
+    });
     expect(await daEmpresa(tenant)).toMatchObject({
-      tipo: 'kickoff_financeiro', situacao: 'realizado', reuniao_id: meeting, pelo_link: false,
+      tipo: 'kickoff_financeiro',
+      situacao: 'realizado',
+      reuniao_id: meeting,
+      pelo_link: false,
     });
 
     // Uma vez por empresa: o link responde "já realizado".
@@ -1007,7 +1032,12 @@ describe('etapa da reunião (002)', () => {
   it('não deixa marcar outra reunião enquanto há um KickOff agendado pelo link', async () => {
     const a = await empresaAgendada();
     const outra = await reuniaoDaEquipe(a.tenant, horario(1, 12));
-    const e = await falha('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [outra, 'financeira', 1, HOST]);
+    const e = await falha('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [
+      outra,
+      'financeira',
+      1,
+      HOST,
+    ]);
     expect(e.code).toBe('22023');
     expect(e.message).toMatch(/já tem Kickoff Financeiro agendado/);
     expect(await etapaDe(outra)).toBeUndefined();
@@ -1033,13 +1063,41 @@ describe('etapa da reunião (002)', () => {
   it('confere a etapa e a empresa; fechado para anon e authenticated', async () => {
     const tenant = await novaEmpresa('Confere');
     const meeting = await reuniaoDaEquipe(tenant, horario(5, 12));
-    expect((await falha('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [meeting, 'gestao', 1, HOST])).code).toBe('22023');
-    expect((await falha('select public.agenda_reuniao_definir_etapa(gen_random_uuid(), $1, 1, $2)', ['financeira', HOST])).code).toBe('P0002');
-    expect(await daEmpresa(tenant)).toMatchObject({ situacao: 'sem_link', inicio: null, link_enviado_em: null });
+    expect(
+      (
+        await falha('select public.agenda_reuniao_definir_etapa($1, $2, $3, $4)', [
+          meeting,
+          'gestao',
+          1,
+          HOST,
+        ])
+      ).code,
+    ).toBe('22023');
+    expect(
+      (
+        await falha('select public.agenda_reuniao_definir_etapa(gen_random_uuid(), $1, 1, $2)', [
+          'financeira',
+          HOST,
+        ])
+      ).code,
+    ).toBe('P0002');
+    expect(await daEmpresa(tenant)).toMatchObject({
+      situacao: 'sem_link',
+      inicio: null,
+      link_enviado_em: null,
+    });
     await db.exec('set role authenticated');
     try {
       expect((await falha('select * from public.agenda_reuniao_etapa')).code).toBe('42501');
-      expect((await falha('select public.agenda_reuniao_definir_etapa($1, $2, 1, $3)', [meeting, 'financeira', HOST])).code).toBe('42501');
+      expect(
+        (
+          await falha('select public.agenda_reuniao_definir_etapa($1, $2, 1, $3)', [
+            meeting,
+            'financeira',
+            HOST,
+          ])
+        ).code,
+      ).toBe('42501');
     } finally {
       await db.exec('reset role');
     }
@@ -1100,7 +1158,14 @@ describe('link de quem gera (003)', () => {
     const e = await novaEmpresa();
     await gerar(e); // da Danielle
     expect(
-      (await falha('select public.agenda_agendamento_convite_revogar($1, $2, $3, $4)', [TIPO, e, 'x', OUTRO])).code,
+      (
+        await falha('select public.agenda_agendamento_convite_revogar($1, $2, $3, $4)', [
+          TIPO,
+          e,
+          'x',
+          OUTRO,
+        ])
+      ).code,
     ).toBe('42501');
     const meu = await novaEmpresa();
     await gerar(meu, OUTRO, TIPO, null);
@@ -1115,7 +1180,12 @@ describe('link de quem gera (003)', () => {
     const e = await novaEmpresa();
     const c = await gerar(e, OUTRO, TIPO, null);
     expect(
-      (await falha('update public.agenda_agendamento_convites set host_id = $1 where codigo = $2', [HOST, c.codigo])).code,
+      (
+        await falha(
+          'update public.agenda_agendamento_convites set host_id = $1 where codigo = $2',
+          [HOST, c.codigo],
+        )
+      ).code,
     ).toBe('42501');
   });
 
@@ -1136,5 +1206,115 @@ describe('link de quem gera (003)', () => {
     );
     const c = await gerar(await novaEmpresa(), OUTRO, '3b000000-0000-4000-8000-0000000000aa', null);
     expect((await abrir(c.codigo)).interno).toMatchObject({ host_id: OUTRO });
+  });
+});
+
+type Acompanhada = {
+  tipo_id: string;
+  tipo_nome: string;
+  tenant_id: string;
+  situacao: string;
+  aberturas: number;
+  conduz_id: string | null;
+  link_criado_em: string | null;
+  da_carteira: boolean;
+};
+const acompanhar = async (conduz: string | null = null) =>
+  (await db.query<Acompanhada>('select * from public.agenda_agendamento_acompanhar($1)', [conduz]))
+    .rows;
+
+describe('acompanhamento (004)', () => {
+  it('a abertura do link conta uma vez a cada 30 minutos e some do link desligado', async () => {
+    const e = await novaEmpresa('Abre');
+    const c = await gerar(e);
+    await db.query('select public.agenda_agendamento_registrar_abertura($1)', [c.codigo]);
+    await db.query('select public.agenda_agendamento_registrar_abertura($1)', [
+      c.codigo.toUpperCase(),
+    ]);
+    let l = (await acompanhar()).find((x) => x.tenant_id === e)!;
+    expect(l).toMatchObject({ situacao: 'link_enviado', aberturas: 1, conduz_id: HOST });
+    await db.query(
+      "update public.agenda_agendamento_aberturas set ultima_em = now() - interval '1 hour' where convite_id = (select id from public.agenda_agendamento_convites where codigo = $1)",
+      [c.codigo],
+    );
+    await db.query('select public.agenda_agendamento_registrar_abertura($1)', [c.codigo]);
+    l = (await acompanhar()).find((x) => x.tenant_id === e)!;
+    expect(l.aberturas).toBe(2);
+    // Código desconhecido não grava nada (e não quebra).
+    await db.query('select public.agenda_agendamento_registrar_abertura($1)', ['nao-existe']);
+  });
+
+  it('lista só empresas com link ou agendamento, de todos os tipos, com quem conduz', async () => {
+    const semNada = await novaEmpresa('Sem nada');
+    const a = await empresaAgendada();
+    const rep = await gerar(await novaEmpresa('Repete'), ADMIN, TIPO_REPETE, ADMIN);
+    const todas = await acompanhar();
+    expect(todas.some((x) => x.tenant_id === semNada)).toBe(false);
+    expect(todas.find((x) => x.tenant_id === a.tenant)).toMatchObject({
+      situacao: 'agendado',
+      conduz_id: HOST,
+    });
+    expect(todas.some((x) => x.tipo_id === TIPO_REPETE && x.link_criado_em)).toBe(true);
+    expect(rep.codigo).toMatch(CODIGO);
+  });
+
+  it('com quem conduz: só as dela e as da carteira dela', async () => {
+    const minha = await novaEmpresa('Do Outro');
+    await gerar(minha, OUTRO, TIPO, null);
+    const daCarteira = await novaEmpresa('Carteira');
+    await db.query('update public.client_tenants set executor_id = $1 where id = $2', [
+      OUTRO,
+      daCarteira,
+    ]);
+    await gerar(daCarteira); // conduzida pela Danielle
+    const lista = await acompanhar(OUTRO);
+    expect(lista.find((x) => x.tenant_id === minha)).toMatchObject({
+      conduz_id: OUTRO,
+      da_carteira: false,
+    });
+    expect(lista.find((x) => x.tenant_id === daCarteira)).toMatchObject({
+      conduz_id: HOST,
+      da_carteira: true,
+    });
+    expect(lista.every((x) => x.conduz_id === OUTRO || x.da_carteira)).toBe(true);
+  });
+
+  it('a história junta link, abertura e agendamento, do mais novo ao mais antigo', async () => {
+    const a = await empresaAgendada();
+    await db.query('select public.agenda_agendamento_registrar_abertura($1)', [a.codigo]);
+    const h = (
+      await db.query<{ evento: string; em: string }>(
+        'select * from public.agenda_agendamento_historia($1, $2)',
+        [TIPO, a.tenant],
+      )
+    ).rows;
+    const eventos = h.map((x) => x.evento);
+    expect(eventos).toEqual(
+      expect.arrayContaining([
+        'link_gerado',
+        'link_aberto',
+        'reserva_criada',
+        'reserva_reuniao_ligada',
+      ]),
+    );
+    const datas = h.map((x) => Date.parse(x.em));
+    expect([...datas].sort((x, y) => y - x)).toEqual(datas);
+  });
+
+  it('as funções novas ficam fechadas para anon e authenticated', async () => {
+    for (const papel of ['anon', 'authenticated']) {
+      await db.exec(`set role ${papel}`);
+      try {
+        for (const sql of [
+          "select public.agenda_agendamento_registrar_abertura('x')",
+          'select * from public.agenda_agendamento_acompanhar(null)',
+          'select * from public.agenda_agendamento_aberturas',
+        ]) {
+          expect((await falha(sql)).code).toBe('42501');
+        }
+      } finally {
+        await db.exec('reset role');
+      }
+    }
   });
 });

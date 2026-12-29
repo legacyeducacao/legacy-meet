@@ -278,12 +278,13 @@ describe('GET /api/agenda/eventos: quem pode ler a agenda', () => {
     expect(state.leiturasDeTurmas).toBe(0);
   });
 
-  it('executor continua vendo a própria agenda; o filtro de outros executores segue só para admin', async () => {
+  it('executor vê a própria agenda e, só para ver, a de colegas (até 30)', async () => {
     state.user = executorX;
-    const res = await get('&executores=exec-y,exec-z');
+    expect((await get()).status).toBe(200);
+    const res = await get('&executores=exec-x,exec-y,exec-y');
     expect(res.status).toBe(200);
     expect((await res.json()).eventos.map((e: { id: string }) => e.id)).toEqual(['reuniao', 'aula']);
-    expect(state.executoresListados).toEqual([['exec-x']]);
+    expect(state.executoresListados).toEqual([['exec-x'], ['exec-x', 'exec-y']]);
   });
 
   it('admin continua vendo a agenda de outros executores', async () => {

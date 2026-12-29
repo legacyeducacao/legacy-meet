@@ -54,14 +54,19 @@ import { FormularioEvento, valoresIniciais, type Membro, type ModeloSerie, type 
 import { DialogoAtalhos, DialogoCancelar, DialogoConflitos, DialogoEscopo } from './Dialogos';
 import { UltimaReuniaoDialog } from '@/components/resumo/UltimaReuniaoButton';
 import { GerarLinkDeAgendamento, type Pessoa } from './GerarLinkDeAgendamento';
+import { ParaVoceAgir } from './ParaVoceAgir';
+import { AgendasDaEquipe } from './AgendasDaEquipe';
+import { EquipeDaReuniao } from './EquipeDaReuniao';
+import type { ReuniaoSemResultado } from '@/lib/agenda/pendencias';
 import type { TipoDeAgendamento } from '@/lib/agendamento/equipeRegras';
 import {
+  calendarioDoFiltro,
   GRUPOS_DE_CALENDARIO,
+  nomeDoFiltro,
   normalizarBusca,
   passaNoTipo,
   soEste,
   textoDeBusca,
-  TIPOS_DE_REUNIAO,
   tiposDisponiveis,
   type TipoDeReuniao,
 } from '@/lib/agenda/filtros';
@@ -84,6 +89,8 @@ export interface MeAgenda {
   podeAgendamentos?: boolean;
   /** Comercial: SDR escolhe o Closer responsável ao agendar. */
   funcaoComercial?: 'sdr' | 'closer' | null;
+  /** Ids da Executoria Financeira: vêm primeiro ao convidar para uma reunião da Financeira. */
+  equipeFinanceira?: string[];
 }
 
 const VISOES: Visao[] = ['dia', '4dias', 'semana', 'mes', 'lista'];
@@ -130,8 +137,6 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
   const [tipo, setTipo] = React.useState<TipoDeReuniao>('todas');
   const [gruposFechados, setGruposFechados] = React.useState<string[]>([]);
   const [lateralAberta, setLateralAberta] = React.useState(true);
-  const [executoresAbertos, setExecutoresAbertos] = React.useState(false);
-  const [buscaExecutor, setBuscaExecutor] = React.useState('');
   // Links de agendamento: o catálogo de tipos de reunião; o link é de quem gera.
   const [tiposDeAgendamento, setTiposDeAgendamento] = React.useState<TipoDeAgendamento[]>([]);
   const [linkGerencia, setLinkGerencia] = React.useState<{ gerencia: boolean; equipe: Pessoa[] }>({ gerencia: false, equipe: [] });
@@ -139,6 +144,9 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
   const [executoresExtras, setExecutoresExtras] = React.useState<string[]>([]);
   const [busca, setBusca] = React.useState('');
   const [selecionado, setSelecionado] = React.useState<string | null>(null);
+  // "Para você agir": recarrega quando algo pode ter resolvido uma pendência.
+  const [versaoPendencias, setVersaoPendencias] = React.useState(0);
+  const [abrirAoCarregar, setAbrirAoCarregar] = React.useState<{ id: string; ancora: Ancora } | null>(null);
   const [rapida, setRapida] = React.useState<Rapida | null>(null);
   const [detalhe, setDetalhe] = React.useState<{ evento: EventoDTO; ancora: Ancora } | null>(null);
   const [formulario, setFormulario] = React.useState<ValoresEvento | null>(null);
@@ -263,12 +271,13 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
   );
 
   const calendariosDisponiveis = React.useMemo(
-    () => CALENDARIOS.filter((c) => c.id !== 'kickoff' || me.podeKickoff).map((c) => c.id),
-    [me.podeKickoff],
+    // As sessões de KickOff Impulsão seguem o produto Impulsão (calendarioDoFiltro).
+    () => CALENDARIOS.filter((c) => c.id !== 'kickoff').map((c) => c.id),
+    [],
   );
   const tipos = React.useMemo(
-    () => tiposDisponiveis({ financeira: !!me.podeExecutoria || me.isAdmin || !me.sector }),
-    [me.podeExecutoria, me.isAdmin, me.sector],
+    () => tiposDisponiveis({ financeira: !!me.podeExecutoria || me.isAdmin || !me.sector, impulsao: !!me.podeKickoff }),
+    [me.podeExecutoria, me.isAdmin, me.sector, me.podeKickoff],
   );
   // Um tipo gravado que a pessoa não pode mais escolher vale como "Todas".
   const tipoEfetivo: TipoDeReuniao = tipos.some((t) => t.id === tipo) ? tipo : 'todas';
@@ -277,7 +286,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     const q = normalizarBusca(busca);
     return eventos.filter(
       (e) =>
-        !ocultos.includes(e.calendario) &&
+        !ocultos.includes(calendarioDoFiltro(e.calendario)) &&
         passaNoTipo(e, tipoEfetivo) &&
         !escondidosPendentes.has(e.id) &&
         (!q || textoDeBusca(e).includes(q)),
@@ -602,8 +611,30 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     const j = (await res.json().catch(() => ({}))) as { status?: EventoDTO['status'] };
     const status = j.status ?? (desfazer ? 'ended' : 'no_show');
     setEventos((lista) => lista.map((e) => (e.id === ev.id ? { ...e, status } : e)));
+    setVersaoPendencias((v) => v + 1);
     if (desfazer) toast.success('No-show desfeito');
     else toast.success('Marcada como no-show', { action: { label: 'Desfazer', onClick: () => void noShow({ ...ev, status: 'no_show' }, true) } });
+  };
+  // Convidar (ou tirar) pessoas da equipe: grava a lista inteira e manda o convite do Google Agenda.
+  const mudarParticipantes = async (ev: EventoDTO, ids: string[]): Promise<boolean> => {
+    const antes = (ev.participantes ?? []).map((p) => p.id);
+    const res = await fetch(`/api/meetings/${ev.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coHostIds: ids }),
+    });
+    if (!res.ok) {
+      toast.error('Não foi possível atualizar quem participa', { description: await textoErro(res) });
+      return false;
+    }
+    const nome = (id: string) => equipe.find((m) => m.id === id)?.name ?? ev.participantes?.find((p) => p.id === id)?.nome ?? 'Sem nome';
+    const participantes = ids.map((id) => ({ id, nome: nome(id) }));
+    setEventos((lista) => lista.map((e) => (e.id === ev.id ? { ...e, participantes } : e)));
+    setDetalhe((d) => (d && d.evento.id === ev.id ? { ...d, evento: { ...d.evento, participantes } } : d));
+    setVersaoPendencias((v) => v + 1);
+    const novo = ids.find((id) => !antes.includes(id));
+    toast.success(novo ? `Convite enviado para ${nome(novo)} pelo Google Agenda` : 'Participação atualizada');
+    return true;
   };
   const definirEtapa = async (ev: EventoDTO, etapa: EtapaDaReuniao | null) => {
     const res = await fetch(`/api/agenda/eventos/${ev.id}/etapa`, {
@@ -682,6 +713,21 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     setDetalhe({ evento: ev, ancora });
   };
 
+  // Pendência da coluna: vai para o dia da reunião e abre o cartão quando ela carregar.
+  const abrirPendencia = (r: ReuniaoSemResultado, ancora: Ancora) => {
+    setLateralMobile(false);
+    irPara(localYmd(new Date(r.inicio), tz), visao === 'lista' ? undefined : 'dia');
+    setAbrirAoCarregar({ id: r.id, ancora });
+  };
+  React.useEffect(() => {
+    if (!abrirAoCarregar) return;
+    const ev = eventos.find((e) => e.id === abrirAoCarregar.id);
+    if (!ev) return;
+    setAbrirAoCarregar(null);
+    abrir(ev, abrirAoCarregar.ancora);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventos, abrirAoCarregar]);
+
   if (!montado) {
     return (
       <div className="flex h-[60dvh] items-center justify-center text-muted-foreground" aria-busy="true">
@@ -690,7 +736,6 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     );
   }
 
-  const tipoAtivo = TIPOS_DE_REUNIAO.find((t) => t.id === tipoEfetivo)!;
   const ocultosVisiveis = ocultos.filter((c) => calendariosDisponiveis.includes(c));
   const comFiltro = tipoEfetivo !== 'todas' || ocultosVisiveis.length > 0;
   const limparFiltros = () => {
@@ -698,11 +743,56 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     setOcultos([]);
   };
   const alternarGrupo = (id: string) => setGruposFechados((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
-  const outrosExecutores = equipe.filter((m) => m.id !== me.id);
-  const qExecutor = normalizarBusca(buscaExecutor);
-  const executoresNaLista = qExecutor
-    ? outrosExecutores.filter((m) => normalizarBusca(m.name ?? '').includes(qExecutor))
-    : outrosExecutores;
+
+  // Um grupo de calendários da coluna (abre e fecha; "Só este" esconde os outros).
+  const grupoDeCalendarios = (id: string) => {
+    const g = GRUPOS_DE_CALENDARIO.find((x) => x.id === id);
+    if (!g) return null;
+    const doGrupo = CALENDARIOS.filter((c) => g.calendarios.includes(c.id) && calendariosDisponiveis.includes(c.id));
+    if (doGrupo.length === 0) return null;
+    const fechado = gruposFechados.includes(g.id);
+    const escondidos = doGrupo.filter((c) => ocultos.includes(c.id)).length;
+    return (
+      <div key={g.id}>
+        <button
+          type="button"
+          onClick={() => alternarGrupo(g.id)}
+          aria-expanded={!fechado}
+          className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', fechado && '-rotate-90')} aria-hidden />
+          {g.nome}
+          {escondidos > 0 && <span className="ml-auto text-[11px] font-normal">{escondidos} oculto{escondidos > 1 ? 's' : ''}</span>}
+        </button>
+        {!fechado &&
+          doGrupo.map((c) => {
+            const on = !ocultos.includes(c.id);
+            return (
+              <div key={c.id} className="group flex items-center gap-2 rounded-md py-0.5 pl-5 pr-1 hover:bg-muted">
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 shrink-0"
+                    style={{ accentColor: c.cor }}
+                    checked={on}
+                    onChange={() => setOcultos((o) => (on ? [...o, c.id] : o.filter((x) => x !== c.id)))}
+                  />
+                  <span className="truncate">{c.nome}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setOcultos(soEste(c.id, calendariosDisponiveis))}
+                  className="shrink-0 rounded px-1 text-[11px] font-medium text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                  aria-label={`Mostrar só ${c.nome}`}
+                >
+                  Só este
+                </button>
+              </div>
+            );
+          })}
+      </div>
+    );
+  };
 
   const lateral = (
     <div className="space-y-5">
@@ -728,32 +818,30 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           <Plus className="h-5 w-5" /> Criar
         </Button>
       )}
+      <ParaVoceAgir tz={tz} versao={versaoPendencias} abrirReuniao={abrirPendencia} />
+
       <MiniCalendario cursor={cursor} hoje={hoje} diasVisiveis={visao === 'lista' ? [] : dias} onEscolher={(d) => irPara(d, visao === 'mes' ? 'dia' : undefined)} />
 
-      {me.podeAgendamentos && (
-        <section className="space-y-1">
-          <div className="flex items-center justify-between px-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Links de agendamento</p>
-            <Link href="/agenda/agendamentos" className="text-xs font-medium text-primary hover:underline">
-              Acompanhar
-            </Link>
-          </div>
-          <button
-            type="button"
-            onClick={() => setGerarLink({ tipoId: null })}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
-          >
-            <Link2 className="h-4 w-4 text-primary" /> Gerar link para um cliente
-          </button>
-        </section>
-      )}
+      <AgendasDaEquipe
+        eu={{ id: me.id, name: me.name ?? null }}
+        equipe={equipe}
+        escolhidos={executoresExtras.filter((x) => x !== me.id)}
+        mudar={setExecutoresExtras}
+      />
 
-      {tipos.length > 1 && (
-        <section className="space-y-1" aria-labelledby="agenda-tipo">
-          <p id="agenda-tipo" className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Tipo de reunião
+      <section className="space-y-1" aria-labelledby="agenda-reunioes">
+        <div className="flex items-center justify-between px-1">
+          <p id="agenda-reunioes" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Reuniões
           </p>
-          <div role="radiogroup" aria-labelledby="agenda-tipo" className="space-y-0.5">
+          {comFiltro && (
+            <button type="button" onClick={limparFiltros} className="text-xs font-medium text-primary hover:underline">
+              Limpar filtros
+            </button>
+          )}
+        </div>
+        {tipos.length > 1 && (
+          <div role="radiogroup" aria-labelledby="agenda-reunioes" className="space-y-0.5">
             {tipos.map((t) => (
               <button
                 key={t.id}
@@ -762,7 +850,8 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
                 aria-checked={tipoEfetivo === t.id}
                 onClick={() => setTipo(t.id)}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm',
+                  'flex w-full items-center gap-2 rounded-md py-1 pr-2 text-left text-sm',
+                  t.nivel === 1 ? 'pl-7' : 'pl-2',
                   tipoEfetivo === t.id ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-muted',
                 )}
               >
@@ -770,118 +859,16 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
                   aria-hidden
                   className={cn('h-2 w-2 shrink-0 rounded-full border', tipoEfetivo === t.id ? 'border-primary bg-primary' : 'border-muted-foreground/50')}
                 />
-                {t.nome}
+                <span className="flex-1 truncate">{t.nome}</span>
+                {t.cor && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: t.cor }} title="Cor na agenda" />}
               </button>
             ))}
           </div>
-        </section>
-      )}
-
-      <section className="space-y-1">
-        <div className="flex items-center justify-between px-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Calendários</p>
-          {ocultosVisiveis.length > 0 && (
-            <button type="button" onClick={() => setOcultos([])} className="text-xs font-medium text-primary hover:underline">
-              Mostrar todos
-            </button>
-          )}
-        </div>
-        {GRUPOS_DE_CALENDARIO.map((g) => {
-          const doGrupo = CALENDARIOS.filter((c) => g.calendarios.includes(c.id) && calendariosDisponiveis.includes(c.id));
-          if (doGrupo.length === 0) return null;
-          const fechado = gruposFechados.includes(g.id);
-          const escondidos = doGrupo.filter((c) => ocultos.includes(c.id)).length;
-          return (
-            <div key={g.id}>
-              <button
-                type="button"
-                onClick={() => alternarGrupo(g.id)}
-                aria-expanded={!fechado}
-                className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', fechado && '-rotate-90')} aria-hidden />
-                {g.nome}
-                {escondidos > 0 && <span className="ml-auto text-[11px] font-normal">{escondidos} oculto{escondidos > 1 ? 's' : ''}</span>}
-              </button>
-              {!fechado &&
-                doGrupo.map((c) => {
-                  const on = !ocultos.includes(c.id);
-                  return (
-                    <div key={c.id} className="group flex items-center gap-2 rounded-md py-0.5 pl-5 pr-1 hover:bg-muted">
-                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-sm">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 shrink-0"
-                          style={{ accentColor: c.cor }}
-                          checked={on}
-                          onChange={() => setOcultos((o) => (on ? [...o, c.id] : o.filter((x) => x !== c.id)))}
-                        />
-                        <span className="truncate">{c.nome}</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setOcultos(soEste(c.id, calendariosDisponiveis))}
-                        className="shrink-0 rounded px-1 text-[11px] font-medium text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-                        aria-label={`Mostrar só ${c.nome}`}
-                      >
-                        Só este
-                      </button>
-                    </div>
-                  );
-                })}
-            </div>
-          );
-        })}
+        )}
+        {grupoDeCalendarios('produto')}
       </section>
 
-      {me.isAdmin && outrosExecutores.length > 0 && (
-        <section className="space-y-1">
-          <button
-            type="button"
-            onClick={() => setExecutoresAbertos((a) => !a)}
-            aria-expanded={executoresAbertos}
-            className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', !executoresAbertos && '-rotate-90')} aria-hidden />
-            Outros executores
-            {executoresExtras.length > 0 && (
-              <span className="ml-auto rounded-full bg-primary/10 px-1.5 text-[11px] font-medium normal-case tracking-normal text-primary">
-                {executoresExtras.length}
-              </span>
-            )}
-          </button>
-          {executoresAbertos && (
-            <>
-              <Input
-                value={buscaExecutor}
-                onChange={(e) => setBuscaExecutor(e.target.value)}
-                placeholder="Buscar pessoa"
-                aria-label="Buscar executor"
-                className="h-8 text-sm"
-              />
-              <div className="max-h-56 space-y-0.5 overflow-y-auto">
-                {executoresNaLista.map((m) => (
-                  <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4"
-                      checked={executoresExtras.includes(m.id)}
-                      onChange={(e) => setExecutoresExtras((x) => (e.target.checked ? [...x, m.id].slice(0, 29) : x.filter((i) => i !== m.id)))}
-                    />
-                    <span className="truncate">{m.name}</span>
-                  </label>
-                ))}
-                {executoresNaLista.length === 0 && <p className="px-1 py-1 text-xs text-muted-foreground">Ninguém com esse nome.</p>}
-              </div>
-              {executoresExtras.length > 0 && (
-                <button type="button" onClick={() => setExecutoresExtras([])} className="px-1 text-xs font-medium text-primary hover:underline">
-                  Desmarcar todos
-                </button>
-              )}
-            </>
-          )}
-        </section>
-      )}
+      <section className="space-y-1">{grupoDeCalendarios('camadas')}</section>
     </div>
   );
 
@@ -976,7 +963,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
       {comFiltro && (
         <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-xs md:px-4" role="status">
           <Filter className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-          {tipoEfetivo !== 'todas' && <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">{tipoAtivo.nome}</span>}
+          {tipoEfetivo !== 'todas' && <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">{nomeDoFiltro(tipoEfetivo)}</span>}
           {ocultosVisiveis.length > 0 && (
             <span className="text-muted-foreground">
               {ocultosVisiveis.length} {ocultosVisiveis.length === 1 ? 'calendário oculto' : 'calendários ocultos'}
@@ -1087,6 +1074,14 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           tz={tz}
           cor={corDe(detalhe.evento)}
           meId={me.id}
+          equipeDaReuniao={
+            <EquipeDaReuniao
+              evento={detalhe.evento}
+              equipe={equipe}
+              financeira={me.equipeFinanceira ?? []}
+              mudar={(ids) => mudarParticipantes(detalhe.evento, ids)}
+            />
+          }
           onFechar={() => setDetalhe(null)}
           onEntrar={() => void entrar(detalhe.evento)}
           onCopiarLink={() => void copiarLink(detalhe.evento)}

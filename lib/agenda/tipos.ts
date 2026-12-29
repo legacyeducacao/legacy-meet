@@ -56,6 +56,12 @@ export interface EventoDTO {
   tipoEvento?: 'kickoff_impulsao';
   /** Configuração da sessão de kickoff: só para quem gerencia kickoffs. */
   kickoff?: { capacidade: number; aceitaReservas: boolean; ocupadas: number };
+  /** Pessoas da equipe convidadas (anfitriãs adicionais), além de quem conduz. */
+  participantes?: Array<{ id: string; nome: string }>;
+  /** Pode convidar ou tirar pessoas da equipe (quem conduz ou admin). */
+  podeConvidar?: boolean;
+  /** KickOff Legado: cliente do Legado, "kick" no título ou marcado pelo tipo KickOff Legado. */
+  kickoffLegado?: boolean;
   /** Etapa da casa (Legacy Plan) que a reunião cumpre, ex.: KickOff Financeiro. */
   etapa?: EtapaDaReuniao | null;
   /** Pode marcar ou trocar a etapa (empresa com a casa Financeira ligada). */

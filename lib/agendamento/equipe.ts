@@ -16,6 +16,7 @@ import {
   type SituacaoNoPainel,
   type TipoDeAgendamento,
 } from './equipeRegras';
+import type { LinhaAcompanhada } from './acompanhamento';
 
 export type Resultado<T> = { ok: true; dados: T } | { ok: false; status: number; message: string };
 const falhou = (status: number, message: string) => ({ ok: false as const, status, message });
@@ -459,4 +460,101 @@ export async function buscarEmpresasParaLink(
     id: e.id,
     nome: e.name?.trim() || 'Empresa',
   }));
+}
+
+/**
+ * Acompanhamento: empresas com link em vigor ou agendamento, de todos os tipos.
+ * Quem gerencia vê todas (ou as de uma pessoa, com `de`); os outros, as que
+ * conduzem e as da própria carteira.
+ */
+export async function acompanhamento(
+  user: CurrentUser,
+  de?: unknown,
+): Promise<Resultado<LinhaAcompanhada[]>> {
+  if (!user.isStaff) return falhou(403, 'Só a equipe acompanha os links de agendamento');
+  const conduz = gerenciaAgendamentos(user) ? (ehUuid(de) ? de : null) : user.id;
+  const { data, error } = await createAdminSupabase().rpc('agenda_agendamento_acompanhar', {
+    p_conduz: conduz,
+  });
+  if (error) return doBanco(error);
+  const agora = Date.now();
+  const texto = (v: unknown) => (typeof v === 'string' ? v : null);
+  return {
+    ok: true,
+    dados: ((data ?? []) as Array<Record<string, unknown>>).map((l): LinhaAcompanhada => {
+      const expira = texto(l.link_expira_em);
+      return {
+        tipoId: String(l.tipo_id),
+        tipoNome: String(l.tipo_nome ?? 'Reunião'),
+        etapaId: typeof l.etapa_id === 'number' ? l.etapa_id : null,
+        tenantId: String(l.tenant_id),
+        empresa: String(l.empresa ?? 'Empresa'),
+        daCarteira: l.da_carteira === true,
+        situacao: SITUACOES.includes(l.situacao as SituacaoNoPainel)
+          ? (l.situacao as SituacaoNoPainel)
+          : 'sem_link',
+        inicio: texto(l.inicio),
+        fim: texto(l.fim),
+        reuniaoId: texto(l.reuniao_id),
+        reservaId: texto(l.reserva_id),
+        reservaAtiva: l.reserva_ativa === true,
+        peloLink: l.reserva_id && typeof l.pelo_link === 'boolean' ? l.pelo_link : null,
+        participante: l.participante_nome
+          ? {
+              nome: String(l.participante_nome),
+              email: String(l.participante_email ?? ''),
+              telefone: texto(l.participante_telefone),
+            }
+          : null,
+        link: texto(l.link),
+        linkCriadoEm: texto(l.link_criado_em),
+        linkExpiraEm: expira,
+        linkExpirado: expira !== null && Date.parse(expira) <= agora,
+        aberturas: Number(l.aberturas ?? 0) || 0,
+        primeiraAbertura: texto(l.primeira_abertura),
+        ultimaAbertura: texto(l.ultima_abertura),
+        conduzId: texto(l.conduz_id),
+        conduz: texto(l.conduz),
+        atualizadoEm: texto(l.atualizado_em),
+      };
+    }),
+  };
+}
+
+export interface EventoDaHistoria {
+  em: string;
+  evento: string;
+  detalhe: string | null;
+  por: string | null;
+  peloLink: boolean;
+}
+
+/** O que aconteceu com uma empresa num tipo. Só quem a vê no acompanhamento. */
+export async function historiaDaEmpresa(
+  user: CurrentUser,
+  tipoId: unknown,
+  tenantId: unknown,
+): Promise<Resultado<EventoDaHistoria[]>> {
+  if (!ehUuid(tipoId) || !ehUuid(tenantId)) return falhou(400, 'Empresa ou tipo inválido');
+  if (!gerenciaAgendamentos(user)) {
+    const minhas = await acompanhamento(user);
+    if (!minhas.ok) return minhas;
+    if (!minhas.dados.some((l) => l.tipoId === tipoId && l.tenantId === tenantId))
+      return falhou(403, 'Esta empresa não está no seu acompanhamento');
+  }
+  const { data, error } = await createAdminSupabase().rpc('agenda_agendamento_historia', {
+    p_tipo_id: tipoId,
+    p_tenant_id: tenantId,
+  });
+  if (error) return doBanco(error);
+  return {
+    ok: true,
+    dados: ((data ?? []) as Array<Record<string, unknown>>).map((e) => ({
+      em: String(e.em),
+      evento: String(e.evento),
+      detalhe: typeof e.detalhe === 'string' ? e.detalhe : null,
+      por: typeof e.por === 'string' ? e.por : null,
+      peloLink: e.pelo_link === true,
+    })),
+  };
 }
