@@ -305,11 +305,14 @@ describe('reservar pelo link', () => {
     // Domingo, 3h em São Paulo: alinhado ao passo e dentro da janela, fora do expediente.
     const domingo = '2027-01-10T06:00:00.000Z';
     const marcada = montar({
-      agenda_agendamento_publico_convite: pagina({ situacao: 'agendado', reserva: RESERVA_PUBLICA }),
+      agenda_agendamento_publico_convite: pagina({
+        situacao: 'agendado',
+        reserva: RESERVA_PUBLICA,
+      }),
     });
-    expect(await reservarPeloLink(marcada.d, CODIGO, 'ip:a', { ...corpo, inicio: domingo })).toEqual(
-      { status: 'ja_agendado', reserva: expect.objectContaining({ inicio: '09:30' }) },
-    );
+    expect(
+      await reservarPeloLink(marcada.d, CODIGO, 'ip:a', { ...corpo, inicio: domingo }),
+    ).toEqual({ status: 'ja_agendado', reserva: expect.objectContaining({ inicio: '09:30' }) });
     // A reserva caiu entre a leitura e o pedido (sem reserva para mostrar).
     const caiu = montar({ agenda_agendamento_publico_convite: pagina({ situacao: 'agendado' }) });
     expect(await reservarPeloLink(caiu.d, CODIGO, 'ip:a', { ...corpo, inicio: domingo })).toEqual({

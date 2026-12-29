@@ -158,6 +158,15 @@ export async function abrirAgendamento(
   const a = await abrirNoBanco(d, codigo, origem);
   if (!a) return null;
   if ('recusa' in a) return a.recusa;
+  // O cliente abriu o link: a equipe vê no acompanhamento. Falhar aqui não tira a página.
+  void Promise.resolve()
+    .then(() => d.rpc('agenda_agendamento_registrar_abertura', { p_codigo: codigo }))
+    .catch((e: unknown) =>
+      console.error(
+        '[agendamento] falha ao registrar a abertura:',
+        e instanceof Error ? e.message : e,
+      ),
+    );
   try {
     const horarios = a.bruto.situacao === 'disponivel' ? await horariosLivresDoLink(d, a) : [];
     return montarPagina(a, horarios);

@@ -232,11 +232,7 @@ export function GerarLinkDeAgendamento({
               Vale até {new Date(gerado.expiraEm).toLocaleDateString('pt-BR')}. A situação de cada
               empresa fica em{' '}
               <Link
-                href={
-                  impulsao
-                    ? '/agenda/agendamentos?aba=impulsao'
-                    : `/agenda/agendamentos?tipo=${tipoId}`
-                }
+                href={impulsao ? '/agenda/agendamentos?aba=impulsao' : '/agenda/agendamentos'}
                 className="underline"
               >
                 Links de agendamento

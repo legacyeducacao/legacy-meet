@@ -316,3 +316,55 @@ describe('ações', () => {
     expect((await post({ acao: 'gerar', tipoId: 'x', tenantId: EMPRESA })).status).toBe(400);
   });
 });
+
+describe('acompanhamento', () => {
+  const HYGOR = '0d000000-0000-4000-8000-000000000001';
+  const linhaBanco = (p: Record<string, unknown>) => ({
+    tipo_id: TIPO,
+    tipo_nome: 'Kickoff Financeiro',
+    tenant_id: EMPRESA,
+    empresa: 'Padaria',
+    situacao: 'link_enviado',
+    aberturas: 2,
+    link_expira_em: '2000-01-01T00:00:00Z',
+    ...p,
+  });
+
+  it('quem não gerencia vê só as suas (o banco filtra por ela); quem gerencia escolhe a pessoa ou vê todas', async () => {
+    state.respostaRpc.agenda_agendamento_acompanhar = [linhaBanco({})];
+    state.user = mk({ id: HYGOR });
+    const j = await (await get(`?acompanhar=1&de=${DANI}`)).json();
+    expect(state.rpc[0]).toEqual({
+      fn: 'agenda_agendamento_acompanhar',
+      args: { p_conduz: HYGOR },
+    });
+    expect(j.empresas[0]).toMatchObject({ empresa: 'Padaria', aberturas: 2, linkExpirado: true });
+
+    state.user = mk({ id: HYGOR, isAdmin: true });
+    state.rpc = [];
+    await get(`?acompanhar=1&de=${DANI}`);
+    expect(state.rpc[0].args).toEqual({ p_conduz: DANI });
+    state.rpc = [];
+    await get('?acompanhar=1');
+    expect(state.rpc[0].args).toEqual({ p_conduz: null });
+  });
+
+  it('a história de uma empresa fora do acompanhamento da pessoa é recusada', async () => {
+    state.respostaRpc.agenda_agendamento_acompanhar = [];
+    state.user = mk({ id: HYGOR });
+    expect((await get(`?historia=1&tipo=${TIPO}&tenant=${EMPRESA}`)).status).toBe(403);
+    state.respostaRpc.agenda_agendamento_acompanhar = [linhaBanco({})];
+    state.respostaRpc.agenda_agendamento_historia = [
+      {
+        em: '2026-12-29T10:00:00Z',
+        evento: 'link_gerado',
+        detalhe: 'Conduz: Hygor',
+        por: 'Hygor',
+        pelo_link: false,
+      },
+    ];
+    const r = await get(`?historia=1&tipo=${TIPO}&tenant=${EMPRESA}`);
+    expect(r.status).toBe(200);
+    expect((await r.json()).eventos[0]).toMatchObject({ evento: 'link_gerado', por: 'Hygor' });
+  });
+});
