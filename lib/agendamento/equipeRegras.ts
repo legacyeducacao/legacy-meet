@@ -12,7 +12,8 @@ export interface TipoDeAgendamento {
   id: string;
   codigo: string;
   nome: string;
-  hostId: string;
+  /** Quem conduz por padrão (só links antigos). O link novo é de quem gera. */
+  hostId: string | null;
   hostNome: string | null;
   duracaoMin: number;
   passoMin: number;
@@ -48,12 +49,16 @@ export function podeGerirTipo(u: Usuario | null, tipo: Pick<TipoDeAgendamento, '
   return gerenciaAgendamentos(u) || tipo.hostId === u.id;
 }
 
-/** Tipos que a pessoa vê na seção. Vazio = a seção não existe para ela. */
-export function tiposVisiveis<T extends Pick<TipoDeAgendamento, 'hostId'>>(
+/**
+ * O catálogo que a pessoa vê: toda a equipe vê os tipos ligados (para gerar o
+ * próprio link); os desligados, só quem pode configurá-los.
+ */
+export function tiposVisiveis<T extends Pick<TipoDeAgendamento, 'hostId' | 'ativo'>>(
   u: Usuario | null,
   tipos: readonly T[],
 ): T[] {
-  return tipos.filter((t) => podeGerirTipo(u, t));
+  if (!u || !u.isStaff) return [];
+  return tipos.filter((t) => t.ativo || podeGerirTipo(u, t));
 }
 
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -63,7 +68,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Colunas do banco que a configuração pode mudar. */
 export type MudancaDoTipo = Partial<{
   nome: string;
-  host_id: string;
+  host_id: string | null;
   duracao_min: number;
   passo_min: number;
   antecedencia_horas: number;
@@ -205,9 +210,10 @@ export function validarMudancaDoTipo(
   if ('hostId' in b) {
     if (!p.gerencia)
       return { ok: false, message: 'Só quem gerencia agendamentos troca quem conduz.' };
-    if (typeof b.hostId !== 'string' || !UUID.test(b.hostId))
+    if (b.hostId === null || b.hostId === '') m.host_id = null;
+    else if (typeof b.hostId !== 'string' || !UUID.test(b.hostId))
       return { ok: false, message: 'Quem conduz: pessoa inválida.' };
-    m.host_id = b.hostId;
+    else m.host_id = b.hostId;
   }
   return { ok: true, dados: m };
 }
@@ -226,59 +232,38 @@ export function codigoDoNome(nome: string, sufixo: string): string {
 }
 
 /**
- * Tipo novo. Qualquer pessoa da equipe cria o seu: quem conduz é ela mesma.
- * Quem gerencia agendamentos escolhe quem conduz e pode ligar o tipo a uma
- * etapa da casa Financeira. Sem código, ele sai do nome. O agendamento geral
- * começa sem "onboarding" e aceitando mais de um agendamento por empresa; o da
- * casa, como etapa: onboarding e uma vez por empresa.
+ * Tipo novo do catálogo (só quem gerencia agendamentos cria): nome, duração,
+ * etapa do Plan. Não tem dono: quem gera o link conduz. Sem código, ele sai do
+ * nome. O geral começa sem "onboarding" e aceitando mais de um agendamento por
+ * empresa; o ligado a uma etapa da casa, como etapa: onboarding e uma vez por empresa.
  */
 export function validarTipoNovo(
   b: Record<string, unknown>,
-  quem: { usuarioId: string; gerencia: boolean; sufixo?: string } = {
-    usuarioId: '',
-    gerencia: true,
-  },
-): Validado<MudancaDoTipo & { codigo: string; nome: string; host_id: string }> {
+  sufixo?: string,
+): Validado<MudancaDoTipo & { codigo: string; nome: string }> {
   if (typeof b.nome !== 'string' || b.nome.trim().length < 2)
-    return { ok: false, message: 'Informe o nome do agendamento.' };
+    return { ok: false, message: 'Informe o nome do tipo de reunião.' };
   const informado = typeof b.codigo === 'string' ? b.codigo.trim().toLowerCase() : '';
-  const sufixo =
-    quem.sufixo ??
+  const fim =
+    sufixo ??
     Math.random()
       .toString(36)
       .slice(2, 6)
       .replace(/[^a-z0-9]/g, 'x')
       .padEnd(4, '0');
-  const codigo = informado || codigoDoNome(b.nome, sufixo);
+  const codigo = informado || codigoDoNome(b.nome, fim);
   if (!CODIGO.test(codigo))
     return {
       ok: false,
       message: 'Código: letras minúsculas, números e _, começando por letra (3 a 41 caracteres).',
     };
-  // Quem não gerencia cria o próprio: o hostId que vier é ignorado.
-  const corpo = quem.gerencia ? b : { ...b, hostId: quem.usuarioId };
-  if (typeof corpo.hostId !== 'string' || !corpo.hostId)
-    return { ok: false, message: 'Informe quem conduz.' };
-  const r = validarMudancaDoTipo(corpo, { gerencia: true, umaVez: true });
+  const r = validarMudancaDoTipo(b, { gerencia: true, umaVez: true });
   if (!r.ok) return r;
-  if (!quem.gerencia && r.dados.casa)
-    return {
-      ok: false,
-      message: 'Só quem gerencia agendamentos liga o agendamento a uma etapa da casa.',
-    };
-  const { nome, host_id } = r.dados;
-  if (!nome || !host_id) return { ok: false, message: 'Informe o nome e quem conduz.' };
+  const nome = r.dados.nome!;
   const daCasa = !!r.dados.casa;
   return {
     ok: true,
-    dados: {
-      onboarding: daCasa,
-      uma_vez_por_empresa: daCasa,
-      ...r.dados,
-      codigo,
-      nome,
-      host_id,
-    },
+    dados: { onboarding: daCasa, uma_vez_por_empresa: daCasa, ...r.dados, codigo, nome },
   };
 }
 

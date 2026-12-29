@@ -25,7 +25,14 @@ import { nomeDaEtapa } from '@/lib/agenda/tipos';
 import type { TipoDeAgendamento } from '@/lib/agendamento/equipeRegras';
 
 type Empresa = { id: string; nome: string };
-type Gerado = { empresa: string; link: string; expiraEm: string; reutilizado: boolean };
+type Gerado = {
+  empresa: string;
+  link: string;
+  expiraEm: string;
+  reutilizado: boolean;
+  conduz: string;
+};
+export type Pessoa = { id: string; nome: string };
 
 /** O selo do tipo: a etapa da casa que ele cumpre, ou "Geral". */
 export function seloDoTipo(t: Pick<TipoDeAgendamento, 'etapa'>): string {
@@ -33,22 +40,31 @@ export function seloDoTipo(t: Pick<TipoDeAgendamento, 'etapa'>): string {
 }
 
 /**
- * Gera o link de agendamento de uma empresa sem sair da agenda: escolhe o
- * agendamento e a empresa, e o link sai copiado.
+ * Gera o link de agendamento de uma empresa sem sair da agenda: o tipo de
+ * reunião e a empresa, e o link sai copiado. O link abre a agenda de quem
+ * conduz (quem gera; quem gerencia pode escolher outra pessoa), com os
+ * horários já ocupados no Meet bloqueados.
  */
 export function GerarLinkDeAgendamento({
   aberto,
   fechar,
   tipos,
   tipoInicial,
+  meId,
+  gerencia = false,
+  equipe = [],
 }: {
   aberto: boolean;
   fechar: () => void;
   tipos: TipoDeAgendamento[];
   tipoInicial?: string | null;
+  meId: string;
+  gerencia?: boolean;
+  equipe?: Pessoa[];
 }) {
   const ativos = tipos.filter((t) => t.ativo);
   const [tipoId, setTipoId] = React.useState<string | null>(null);
+  const [conduz, setConduz] = React.useState(meId);
   const [termo, setTermo] = React.useState('');
   const [achadas, setAchadas] = React.useState<Empresa[] | null>(null);
   const [ocupado, setOcupado] = React.useState('');
@@ -62,6 +78,7 @@ export function GerarLinkDeAgendamento({
         ? tipoInicial
         : (ativos[0]?.id ?? null),
     );
+    setConduz(meId);
     setTermo('');
     setAchadas(null);
     setGerado(null);
@@ -101,7 +118,7 @@ export function GerarLinkDeAgendamento({
     const res = await fetch('/api/agenda/agendamentos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ acao: 'gerar', tipoId, tenantId: e.id }),
+      body: JSON.stringify({ acao: 'gerar', tipoId, tenantId: e.id, hostId: conduz }),
     });
     setOcupado('');
     if (!res.ok) {
@@ -111,7 +128,13 @@ export function GerarLinkDeAgendamento({
       return;
     }
     const r = (await res.json()) as { link: string; expiraEm: string; reutilizado: boolean };
-    setGerado({ empresa: e.nome, link: r.link, expiraEm: r.expiraEm, reutilizado: r.reutilizado });
+    setGerado({
+      empresa: e.nome,
+      link: r.link,
+      expiraEm: r.expiraEm,
+      reutilizado: r.reutilizado,
+      conduz: conduz === meId ? 'você' : (equipe.find((p) => p.id === conduz)?.nome ?? '—'),
+    });
     void copiar(r.link);
   };
 
@@ -123,20 +146,24 @@ export function GerarLinkDeAgendamento({
         <DialogHeader>
           <DialogTitle>Link de agendamento para cliente</DialogTitle>
           <DialogDescription>
-            O cliente escolhe um horário livre na sua agenda, sem login. A reunião entra na agenda
-            do Meet.
+            O cliente escolhe, sem login, um horário livre na agenda de quem conduz: o que já está
+            marcado no Meet fica bloqueado. A reunião entra na agenda.
           </DialogDescription>
         </DialogHeader>
 
         {ativos.length === 0 ? (
           <div className="space-y-3 text-sm">
             <p className="text-muted-foreground">
-              Você ainda não tem um agendamento ligado. Crie o seu: nome, duração e quanto tempo
-              antes o cliente pode marcar.
+              Ainda não há tipo de reunião ligado.{' '}
+              {gerencia
+                ? 'Crie o primeiro no catálogo: nome, duração e se cumpre uma etapa do Plan.'
+                : 'Peça a quem gerencia os agendamentos para criar um.'}
             </p>
-            <Button asChild>
-              <Link href="/agenda/agendamentos?novo=1">Criar meu agendamento</Link>
-            </Button>
+            {gerencia && (
+              <Button asChild>
+                <Link href="/agenda/agendamentos?aba=tipos&novo=1">Criar tipo de reunião</Link>
+              </Button>
+            )}
           </div>
         ) : gerado ? (
           <div className="space-y-4">
@@ -144,6 +171,7 @@ export function GerarLinkDeAgendamento({
               {gerado.reutilizado ? 'Link em vigor de' : 'Link novo para'}{' '}
               <strong>{gerado.empresa}</strong>
               {tipo ? ` · ${tipo.nome}` : ''}
+              <span className="text-muted-foreground"> · conduz {gerado.conduz}</span>
             </p>
             <Input
               readOnly
@@ -183,7 +211,7 @@ export function GerarLinkDeAgendamento({
           <div className="space-y-4">
             {ativos.length > 1 && (
               <div className="grid gap-1.5">
-                <Label htmlFor="gl-tipo">Agendamento</Label>
+                <Label htmlFor="gl-tipo">Tipo de reunião</Label>
                 <Select value={tipoId ?? undefined} onValueChange={setTipoId}>
                   <SelectTrigger id="gl-tipo">
                     <SelectValue />
@@ -191,7 +219,7 @@ export function GerarLinkDeAgendamento({
                   <SelectContent>
                     {ativos.map((t) => (
                       <SelectItem key={t.id} value={t.id}>
-                        {t.nome} · {t.hostNome ?? '—'}
+                        {t.nome} · {t.duracaoMin} min
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -205,6 +233,26 @@ export function GerarLinkDeAgendamento({
                   · {tipo.duracaoMin} min · {seloDoTipo(tipo)}
                 </span>
               </p>
+            )}
+            {gerencia && equipe.length > 0 && (
+              <div className="grid gap-1.5">
+                <Label htmlFor="gl-conduz">Quem conduz</Label>
+                <Select value={conduz} onValueChange={setConduz}>
+                  <SelectTrigger id="gl-conduz">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={meId}>Eu</SelectItem>
+                    {equipe
+                      .filter((p) => p.id !== meId)
+                      .map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.nome}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
             )}
             <div className="grid gap-1.5">
               <Label htmlFor="gl-empresa">Empresa</Label>

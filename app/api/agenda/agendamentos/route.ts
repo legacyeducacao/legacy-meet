@@ -9,9 +9,10 @@ import { listTeamMembers } from '@/lib/meetingHosts';
 export const dynamic = 'force-dynamic';
 
 /**
- * Sem ?tipo: os tipos que a pessoa gere e o endereço oficial dos links.
+ * Sem ?tipo: o catálogo de tipos de reunião e o endereço oficial dos links.
  * Com ?tipo=<id>: as empresas do tipo com a situação de cada uma
- * (&incluir=<id>,<id> acrescenta empresas fora da carteira).
+ * (&incluir=<id>,<id> acrescenta empresas fora da carteira; &de=<pessoa>, para
+ * quem gerencia, troca a carteira).
  */
 export async function GET(req: NextRequest) {
   const g = await gestorDeAgendamentos();
@@ -22,8 +23,8 @@ export async function GET(req: NextRequest) {
     const gerencia = gerenciaAgendamentos(g.user);
     return NextResponse.json({
       tipos: g.tipos,
-      // Toda a equipe cria o seu; quem gerencia escolhe quem conduz e liga à casa.
-      podeCriarTipo: true,
+      // O catálogo é de quem gerencia; o link, de quem gera.
+      podeCriarTipo: gerencia,
       gerencia,
       meId: g.user.id,
       equipe: gerencia ? (await listTeamMembers()).map((m) => ({ id: m.id, nome: m.name })) : [],
@@ -31,11 +32,15 @@ export async function GET(req: NextRequest) {
     });
   }
   const incluir = (req.nextUrl.searchParams.get('incluir') ?? '').split(',').filter(Boolean);
-  return responder(await painelDoTipo(g.user, tipo, incluir), (d) => d);
+  return responder(
+    await painelDoTipo(g.user, tipo, incluir, req.nextUrl.searchParams.get('de')),
+    (d) => d,
+  );
 }
 
 /**
- * { acao: 'gerar' | 'reemitir' | 'revogar', tipoId, tenantId, motivo? }
+ * { acao: 'gerar' | 'reemitir' | 'revogar', tipoId, tenantId, motivo?, hostId? }
+ * hostId (só em gerar): quem conduz; sem ele, quem gera.
  * { acao: 'cancelar', reservaId, motivo, origem? }  cancela a reserva e a reunião.
  * O usuário vem da sessão; o banco confere de novo se ele pode.
  */
@@ -46,6 +51,7 @@ export async function POST(req: NextRequest) {
     acao?: string;
     tipoId?: unknown;
     tenantId?: unknown;
+    hostId?: unknown;
     reservaId?: unknown;
     motivo?: unknown;
     origem?: unknown;
@@ -54,10 +60,13 @@ export async function POST(req: NextRequest) {
     case 'gerar':
     case 'reemitir':
     case 'revogar':
-      return responder(await acaoNoLink(g.user, b.acao, b.tipoId, b.tenantId, b.motivo), (d) => ({
-        ok: true,
-        ...d,
-      }));
+      return responder(
+        await acaoNoLink(g.user, b.acao, b.tipoId, b.tenantId, b.motivo, b.hostId),
+        (d) => ({
+          ok: true,
+          ...d,
+        }),
+      );
     case 'cancelar':
       return responder(await cancelarAgendamento(g.user, b.reservaId, b.motivo, b.origem), (d) => ({
         ok: true,

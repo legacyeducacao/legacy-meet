@@ -30,13 +30,17 @@ describe('quem gere', () => {
     expect(gerenciaAgendamentos(u({ id: DANI }))).toBe(false);
   });
 
-  it('a seção mostra só os tipos que a pessoa gere', () => {
+  it('o catálogo: a equipe vê os tipos ligados; os desligados, só quem configura', () => {
     const tipos = [
-      { hostId: DANI, nome: 'a' },
-      { hostId: 'outra', nome: 'b' },
+      { hostId: DANI, nome: 'a', ativo: false },
+      { hostId: 'outra', nome: 'b', ativo: true },
+      { hostId: null, nome: 'c', ativo: false },
     ];
-    expect(tiposVisiveis(u({ id: DANI }), tipos).map((t) => t.nome)).toEqual(['a']);
-    expect(tiposVisiveis(u({ isAdmin: true }), tipos)).toHaveLength(2);
+    expect(tiposVisiveis(u({ id: DANI }), tipos).map((t) => t.nome)).toEqual(['a', 'b']);
+    expect(tiposVisiveis(u(), tipos).map((t) => t.nome)).toEqual(['b']);
+    expect(tiposVisiveis(u({ isAdmin: true }), tipos)).toHaveLength(3);
+    expect(tiposVisiveis(u({ isStaff: false }), tipos)).toEqual([]);
+    expect(tiposVisiveis(null, tipos)).toEqual([]);
   });
 });
 
@@ -88,8 +92,7 @@ describe('configuração do tipo', () => {
     });
   });
 
-  it('tipo novo de quem gerencia: escolhe quem conduz e pode ligar à etapa da casa', () => {
-    const g = { usuarioId: 'eu', gerencia: true, sufixo: 'ab12' };
+  it('tipo novo do catálogo: pode ligar à etapa da casa e ter quem conduz por padrão', () => {
     expect(
       validarTipoNovo(
         {
@@ -98,7 +101,7 @@ describe('configuração do tipo', () => {
           hostId: DANI,
           etapa: { casa: 'financeira', etapaId: 1 },
         },
-        g,
+        'ab12',
       ),
     ).toEqual({
       ok: true,
@@ -112,26 +115,28 @@ describe('configuração do tipo', () => {
         uma_vez_por_empresa: true,
       },
     });
-    expect(validarTipoNovo({ codigo: '1abc', nome: 'X y', hostId: DANI }, g).ok).toBe(false);
-    expect(validarTipoNovo({ codigo: 'abc', nome: 'Nome' }, g).ok).toBe(false);
+    expect(validarTipoNovo({ codigo: '1abc', nome: 'X y' }, 'ab12').ok).toBe(false);
+    expect(validarTipoNovo({ nome: 'x' }, 'ab12')).toMatchObject({ ok: false });
   });
 
-  it('qualquer pessoa da equipe cria o próprio agendamento geral, com o código tirado do nome', () => {
-    const eu = { usuarioId: DANI, gerencia: false, sufixo: 'x7k2' };
-    expect(validarTipoNovo({ nome: 'Diagnóstico Comercial', hostId: 'outra-pessoa' }, eu)).toEqual({
+  it('tipo geral sem dono: o código sai do nome e quem gera o link conduz', () => {
+    expect(validarTipoNovo({ nome: 'Diagnóstico Comercial' }, 'x7k2')).toEqual({
       ok: true,
       dados: {
         codigo: 'diagnostico_comercial_x7k2',
         nome: 'Diagnóstico Comercial',
-        host_id: DANI,
         onboarding: false,
         uma_vez_por_empresa: false,
       },
     });
-    expect(
-      validarTipoNovo({ nome: 'Kick', etapa: { casa: 'financeira', etapaId: 1 } }, eu),
-    ).toMatchObject({ ok: false });
-    expect(validarTipoNovo({ nome: 'x' }, eu)).toMatchObject({ ok: false });
+    expect(validarMudancaDoTipo({ hostId: null }, true)).toEqual({
+      ok: true,
+      dados: { host_id: null },
+    });
+    expect(validarMudancaDoTipo({ hostId: '' }, true)).toEqual({
+      ok: true,
+      dados: { host_id: null },
+    });
   });
 
   it('a etapa da casa só quem gerencia muda, e só uma etapa que existe', () => {

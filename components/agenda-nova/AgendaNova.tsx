@@ -54,7 +54,7 @@ import { CriacaoRapida, DetalhesEvento, type Cliente } from './Cartoes';
 import { FormularioEvento, valoresIniciais, type Membro, type ModeloSerie, type ValoresEvento } from './FormularioEvento';
 import { DialogoAtalhos, DialogoCancelar, DialogoConflitos, DialogoEscopo } from './Dialogos';
 import { UltimaReuniaoDialog } from '@/components/resumo/UltimaReuniaoButton';
-import { GerarLinkDeAgendamento, seloDoTipo } from './GerarLinkDeAgendamento';
+import { GerarLinkDeAgendamento, type Pessoa } from './GerarLinkDeAgendamento';
 import type { TipoDeAgendamento } from '@/lib/agendamento/equipeRegras';
 import {
   GRUPOS_DE_CALENDARIO,
@@ -133,8 +133,9 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
   const [lateralAberta, setLateralAberta] = React.useState(true);
   const [executoresAbertos, setExecutoresAbertos] = React.useState(false);
   const [buscaExecutor, setBuscaExecutor] = React.useState('');
-  // Links de agendamento (agendamento pelo link): os tipos que a pessoa conduz ou gerencia.
+  // Links de agendamento: o catálogo de tipos de reunião; o link é de quem gera.
   const [tiposDeAgendamento, setTiposDeAgendamento] = React.useState<TipoDeAgendamento[]>([]);
+  const [linkGerencia, setLinkGerencia] = React.useState<{ gerencia: boolean; equipe: Pessoa[] }>({ gerencia: false, equipe: [] });
   const [gerarLink, setGerarLink] = React.useState<{ tipoId: string | null } | null>(null);
   const [executoresExtras, setExecutoresExtras] = React.useState<string[]>([]);
   const [busca, setBusca] = React.useState('');
@@ -208,10 +209,12 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     if (!me.podeAgendamentos) return;
     fetch('/api/agenda/agendamentos')
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { tipos?: TipoDeAgendamento[] } | null) => setTiposDeAgendamento(j?.tipos ?? []))
+      .then((j: { tipos?: TipoDeAgendamento[]; gerencia?: boolean; equipe?: Pessoa[] } | null) => {
+        setTiposDeAgendamento(j?.tipos ?? []);
+        setLinkGerencia({ gerencia: j?.gerencia === true, equipe: j?.equipe ?? [] });
+      })
       .catch(() => undefined);
   }, [me.podeAgendamentos]);
-  const meusLinks = tiposDeAgendamento.filter((t) => t.hostId === me.id);
 
   const dias = React.useMemo(() => diasDaVisao(visao, cursor), [visao, cursor]);
   const executoresParam = React.useMemo(() => [me.id, ...executoresExtras.filter((x) => x !== me.id)].join(','), [me.id, executoresExtras]);
@@ -733,39 +736,16 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           <div className="flex items-center justify-between px-1">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Links de agendamento</p>
             <Link href="/agenda/agendamentos" className="text-xs font-medium text-primary hover:underline">
-              Ver todos
+              Acompanhar
             </Link>
           </div>
-          {meusLinks.length === 0 ? (
-            <Link
-              href="/agenda/agendamentos?novo=1"
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <Plus className="h-4 w-4" /> Criar meu link de agendamento
-            </Link>
-          ) : (
-            meusLinks.map((t) => (
-              <div key={t.id} className="group flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
-                <Link href={`/agenda/agendamentos?tipo=${t.id}`} className="min-w-0 flex-1">
-                  <span className={cn('block truncate text-sm', !t.ativo && 'text-muted-foreground line-through')}>{t.nome}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">
-                    {t.duracaoMin} min · {seloDoTipo(t)}
-                  </span>
-                </Link>
-                {t.ativo && (
-                  <button
-                    type="button"
-                    onClick={() => setGerarLink({ tipoId: t.id })}
-                    className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-primary"
-                    aria-label={`Gerar link de ${t.nome}`}
-                    title="Gerar link para um cliente"
-                  >
-                    <Link2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            ))
-          )}
+          <button
+            type="button"
+            onClick={() => setGerarLink({ tipoId: null })}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+          >
+            <Link2 className="h-4 w-4 text-primary" /> Gerar link para um cliente
+          </button>
         </section>
       )}
 
@@ -1082,6 +1062,9 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
         fechar={() => setGerarLink(null)}
         tipos={tiposDeAgendamento}
         tipoInicial={gerarLink?.tipoId}
+        meId={me.id}
+        gerencia={linkGerencia.gerencia}
+        equipe={linkGerencia.equipe}
       />
 
       {rapida && (

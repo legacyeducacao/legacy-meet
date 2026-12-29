@@ -44,7 +44,10 @@ import {
 } from '@/lib/agendamento/equipeRegras';
 import type { EmpresaNoPainel } from '@/lib/agendamento/equipe';
 import { ETAPAS_DE_REUNIAO } from '@/lib/agenda/tipos';
-import { seloDoTipo } from '@/components/agenda-nova/GerarLinkDeAgendamento';
+import {
+  GerarLinkDeAgendamento,
+  seloDoTipo,
+} from '@/components/agenda-nova/GerarLinkDeAgendamento';
 
 type Endereco = { ok: true; base: string } | { ok: false; motivo: string };
 interface Inicio {
@@ -92,31 +95,46 @@ async function enviar(
 }
 
 /**
- * "Links de agendamento": cada pessoa da equipe tem os seus agendamentos (nome,
- * duração, regras), e cada empresa recebe um link individual para escolher um
- * horário livre de quem conduz. Um agendamento pode ser geral ou cumprir uma
- * etapa da casa Financeira (ex.: KickOff). Aqui: a lista, a configuração e as
- * empresas de cada um.
+ * "Links de agendamento". O tipo de reunião é um modelo do catálogo (nome,
+ * duração, regras, etapa do Plan), criado por quem gerencia. O link é de quem
+ * gera: abre a agenda dessa pessoa, com o que já está marcado no Meet
+ * bloqueado. Aqui: acompanhar as empresas de cada tipo e (quem gerencia) o
+ * catálogo.
  */
 export function AgendamentosEquipe() {
   const [inicio, setInicio] = React.useState<Inicio | null>(null);
   const [erro, setErro] = React.useState('');
+  const [aba, setAba] = React.useState<'empresas' | 'tipos'>('empresas');
   const [tipoId, setTipoId] = React.useState<string | null>(null);
+  const [configurando, setConfigurando] = React.useState<string | null>(null);
+  const [carteiraDe, setCarteiraDe] = React.useState<string>('');
   const [criando, setCriando] = React.useState(false);
+  const [gerando, setGerando] = React.useState(false);
 
-  // ?tipo=<id> abre um agendamento; ?novo=1 abre a criação (links da agenda).
+  // ?tipo=<id> abre as empresas do tipo; ?aba=tipos&novo=1 abre a criação de tipo.
   React.useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get('tipo')) setTipoId(p.get('tipo'));
+    if (p.get('aba') === 'tipos') setAba('tipos');
     if (p.get('novo')) setCriando(true);
   }, []);
-  const abrir = (id: string | null) => {
-    setTipoId(id);
+  const mudarUrl = (tipo: string | null, novaAba: 'empresas' | 'tipos') => {
     const url = new URL(window.location.href);
     url.searchParams.delete('novo');
-    if (id) url.searchParams.set('tipo', id);
+    if (tipo) url.searchParams.set('tipo', tipo);
     else url.searchParams.delete('tipo');
+    if (novaAba === 'tipos') url.searchParams.set('aba', 'tipos');
+    else url.searchParams.delete('aba');
     window.history.replaceState(null, '', url);
+  };
+  const escolherTipo = (id: string) => {
+    setTipoId(id);
+    mudarUrl(id, aba);
+  };
+  const irPara = (a: 'empresas' | 'tipos') => {
+    setAba(a);
+    setConfigurando(null);
+    mudarUrl(tipoId, a);
   };
 
   const carregarInicio = React.useCallback(() => {
@@ -132,9 +150,10 @@ export function AgendamentosEquipe() {
   }, []);
   React.useEffect(carregarInicio, [carregarInicio]);
 
-  const tipo = inicio?.tipos.find((t) => t.id === tipoId) ?? null;
-  const meus = inicio?.tipos.filter((t) => t.hostId === inicio.meId) ?? [];
-  const daEquipe = inicio?.tipos.filter((t) => t.hostId !== inicio.meId) ?? [];
+  const tipos = inicio?.tipos ?? [];
+  const tipo = tipos.find((t) => t.id === tipoId) ?? tipos.find((t) => t.ativo) ?? tipos[0] ?? null;
+  const emConfiguracao = tipos.find((t) => t.id === configurando) ?? null;
+  const podeCatalogo = !!inicio && (inicio.gerencia || tipos.some((t) => t.hostId === inicio.meId));
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
@@ -147,13 +166,13 @@ export function AgendamentosEquipe() {
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold">Links de agendamento</h1>
           <p className="text-sm text-muted-foreground">
-            O cliente recebe um link só dele e escolhe um horário livre na agenda de quem conduz,
-            sem login. A reunião entra na agenda do Meet.
+            Quem gera o link conduz a reunião: o cliente escolhe, sem login, um horário livre na
+            agenda dessa pessoa (o que já está marcado no Meet fica bloqueado).
           </p>
         </div>
-        {inicio?.podeCriarTipo && (
-          <Button onClick={() => setCriando(true)}>
-            <Plus className="mr-1 h-4 w-4" /> Novo agendamento
+        {inicio && (
+          <Button onClick={() => setGerando(true)} disabled={!inicio.endereco.ok}>
+            <Link2 className="mr-1 h-4 w-4" /> Gerar link
           </Button>
         )}
       </div>
@@ -178,45 +197,124 @@ export function AgendamentosEquipe() {
         </p>
       )}
 
-      {inicio && !tipo && (
+      {inicio && podeCatalogo && (
+        <div role="tablist" aria-label="Seções" className="flex gap-1 border-b">
+          {(
+            [
+              ['empresas', 'Empresas'],
+              ['tipos', 'Tipos de reunião'],
+            ] as const
+          ).map(([v, rotulo]) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={aba === v}
+              onClick={() => irPara(v)}
+              className={cn(
+                '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+                aba === v
+                  ? 'border-primary text-foreground'
+                  : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {inicio && aba === 'empresas' && (
         <>
-          <ListaDeTipos
-            titulo="Meus agendamentos"
-            tipos={meus}
-            abrir={abrir}
-            vazio={
-              <div className="rounded-lg border border-dashed p-6 text-center">
-                <p className="font-medium">Você ainda não tem um link de agendamento</p>
-                <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-                  Crie o seu: dê um nome (ex.: &quot;Diagnóstico Comercial&quot;), escolha a duração
-                  e pronto. Os horários seguem a sua disponibilidade na agenda.
-                </p>
-                <Button className="mt-4" onClick={() => setCriando(true)}>
-                  <Plus className="mr-1 h-4 w-4" /> Criar meu agendamento
-                </Button>
+          {tipos.length === 0 ? (
+            <div className="rounded-lg border border-dashed p-6 text-center">
+              <p className="font-medium">Ainda não há tipo de reunião ligado</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+                {inicio.gerencia
+                  ? 'Crie o primeiro em "Tipos de reunião": nome, duração e se cumpre uma etapa do Plan.'
+                  : 'Peça a quem gerencia os agendamentos para criar um.'}
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="ae-tipo">Tipo de reunião</Label>
+                <Select value={tipo?.id} onValueChange={escolherTipo}>
+                  <SelectTrigger id="ae-tipo" className="w-72">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {tipos.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.nome}
+                        {t.ativo ? '' : ' (desligado)'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            }
-          />
-          {daEquipe.length > 0 && (
-            <ListaDeTipos titulo="Da equipe" tipos={daEquipe} abrir={abrir} />
+              {inicio.gerencia && inicio.equipe.length > 0 && (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="ae-carteira">Carteira de</Label>
+                  <Select
+                    value={carteiraDe || inicio.meId}
+                    onValueChange={(v) => setCarteiraDe(v === inicio.meId ? '' : v)}
+                  >
+                    <SelectTrigger id="ae-carteira" className="w-56">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={inicio.meId}>Minha</SelectItem>
+                      {inicio.equipe
+                        .filter((p) => p.id !== inicio.meId)
+                        .map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.nome}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {tipo && (
+                <span className="pb-2 text-sm text-muted-foreground">
+                  {tipo.duracaoMin} min · {seloDoTipo(tipo)}
+                </span>
+              )}
+            </div>
+          )}
+          {tipo && (
+            <EmpresasDoTipo
+              key={`e-${tipo.id}-${carteiraDe}`}
+              tipo={tipo}
+              carteiraDe={carteiraDe}
+              meId={inicio.meId}
+              gerencia={inicio.gerencia}
+              podeGerarLink={inicio.endereco.ok && tipo.ativo}
+            />
           )}
         </>
       )}
 
-      {inicio && tipo && (
+      {inicio && aba === 'tipos' && !emConfiguracao && (
+        <ListaDeTipos
+          tipos={tipos}
+          abrir={setConfigurando}
+          criar={inicio.podeCriarTipo ? () => setCriando(true) : undefined}
+        />
+      )}
+      {inicio && aba === 'tipos' && emConfiguracao && (
         <>
-          <Button variant="ghost" size="sm" onClick={() => abrir(null)}>
-            <ChevronLeft className="mr-1 h-4 w-4" /> Todos os agendamentos
+          <Button variant="ghost" size="sm" onClick={() => setConfigurando(null)}>
+            <ChevronLeft className="mr-1 h-4 w-4" /> Todos os tipos
           </Button>
           <ConfiguracaoDoTipo
-            key={tipo.id}
-            tipo={tipo}
+            key={emConfiguracao.id}
+            tipo={emConfiguracao}
             gerencia={inicio.gerencia}
-            umaVez={inicio.gerencia || (tipo.hostId === inicio.meId && !tipo.etapa)}
-            equipe={inicio.equipe}
+            umaVez={inicio.gerencia}
             feito={carregarInicio}
           />
-          <EmpresasDoTipo key={`e-${tipo.id}`} tipo={tipo} podeGerarLink={inicio.endereco.ok} />
         </>
       )}
 
@@ -224,14 +322,23 @@ export function AgendamentosEquipe() {
         <NovoTipo
           aberto={criando}
           fechar={() => setCriando(false)}
-          gerencia={inicio.gerencia}
-          meId={inicio.meId}
-          equipe={inicio.equipe}
           criado={(id) => {
             setCriando(false);
             carregarInicio();
-            abrir(id);
+            setAba('tipos');
+            setConfigurando(id);
           }}
+        />
+      )}
+      {inicio && (
+        <GerarLinkDeAgendamento
+          aberto={gerando}
+          fechar={() => setGerando(false)}
+          tipos={tipos}
+          tipoInicial={tipo?.id}
+          meId={inicio.meId}
+          gerencia={inicio.gerencia}
+          equipe={inicio.equipe}
         />
       )}
     </div>
@@ -239,23 +346,30 @@ export function AgendamentosEquipe() {
 }
 
 function ListaDeTipos({
-  titulo,
   tipos,
   abrir,
-  vazio,
+  criar,
 }: {
-  titulo: string;
   tipos: TipoDeAgendamento[];
   abrir: (id: string) => void;
-  vazio?: React.ReactNode;
+  criar?: () => void;
 }) {
   return (
-    <section className="space-y-2">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-        {titulo}
-      </h2>
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          O catálogo da equipe: cada pessoa gera o próprio link a partir destes modelos.
+        </p>
+        {criar && (
+          <Button size="sm" onClick={criar}>
+            <Plus className="mr-1 h-4 w-4" /> Novo tipo
+          </Button>
+        )}
+      </div>
       {tipos.length === 0 ? (
-        vazio
+        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+          Nenhum tipo de reunião ainda.
+        </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {tipos.map((t) => (
@@ -270,7 +384,7 @@ function ListaDeTipos({
                 {!t.ativo && <Badge variant="secondary">Desligado</Badge>}
               </div>
               <span className="text-sm text-muted-foreground">
-                Com {t.hostNome ?? '—'} · {t.duracaoMin} min
+                {t.duracaoMin} min · de {t.antecedenciaHoras} h a {t.horizonteDias} dias à frente
               </span>
               <span
                 className={cn(
@@ -290,9 +404,16 @@ function ListaDeTipos({
 
 function EmpresasDoTipo({
   tipo,
+  carteiraDe,
+  meId,
+  gerencia,
   podeGerarLink,
 }: {
   tipo: TipoDeAgendamento;
+  /** Quem gerencia vê a carteira de outra pessoa; vazio = a própria. */
+  carteiraDe: string;
+  meId: string;
+  gerencia: boolean;
   podeGerarLink: boolean;
 }) {
   const [empresas, setEmpresas] = React.useState<EmpresaNoPainel[] | null>(null);
@@ -309,6 +430,7 @@ function EmpresasDoTipo({
   const carregar = React.useCallback(() => {
     const q = new URLSearchParams({ tipo: tipo.id });
     if (incluir.length) q.set('incluir', incluir.join(','));
+    if (carteiraDe) q.set('de', carteiraDe);
     fetch(`/api/agenda/agendamentos?${q}`)
       .then(async (r) =>
         r.ok
@@ -322,7 +444,7 @@ function EmpresasDoTipo({
       .catch((e) =>
         setErro(e instanceof Error ? e.message : 'Não foi possível carregar as empresas'),
       );
-  }, [tipo.id, incluir]);
+  }, [tipo.id, incluir, carteiraDe]);
   React.useEffect(carregar, [carregar]);
 
   const gerar = async (e: Pick<EmpresaNoPainel, 'tenantId' | 'empresa'>) => {
@@ -366,8 +488,11 @@ function EmpresasDoTipo({
         <div>
           <h2 className="font-semibold">Empresas</h2>
           <p className="text-sm text-muted-foreground">
-            A carteira de {tipo.hostNome ?? 'quem conduz'}, mais as empresas que já receberam link.
+            {gerencia
+              ? 'A carteira escolhida, mais todas as empresas que já receberam link deste tipo.'
+              : 'A sua carteira, mais as empresas cujo link ou reunião você conduz.'}{' '}
             A situação vem da reunião: mover, cancelar ou marcar falta na agenda já muda aqui.
+            &quot;Gerar link&quot; cria o link com você conduzindo.
           </p>
         </div>
         <Button size="sm" variant="ghost" onClick={carregar}>
@@ -425,6 +550,7 @@ function EmpresasDoTipo({
                 <th className="px-3 py-2 font-medium">Empresa</th>
                 <th className="px-3 py-2 font-medium">Situação</th>
                 <th className="px-3 py-2 font-medium">Reunião</th>
+                <th className="px-3 py-2 font-medium">Conduz</th>
                 <th className="px-3 py-2 font-medium">Participante</th>
                 <th className="px-3 py-2 font-medium">
                   <span className="sr-only">Ações</span>
@@ -461,6 +587,17 @@ function EmpresasDoTipo({
                     )}
                   </td>
                   <td className="px-3 py-2">
+                    {e.conduz ? (
+                      e.conduzId === meId ? (
+                        'Você'
+                      ) : (
+                        e.conduz
+                      )
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
                     {e.participante ? (
                       <>
                         <span>{e.participante.nome}</span>
@@ -488,20 +625,24 @@ function EmpresasDoTipo({
                             variant="ghost"
                             aria-label={`Copiar link de ${e.empresa}`}
                           />
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setDialogo({ acao: 'reemitir', empresa: e })}
-                          >
-                            <RefreshCw className="mr-1 h-4 w-4" /> Trocar
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setDialogo({ acao: 'revogar', empresa: e })}
-                          >
-                            <XCircle className="mr-1 h-4 w-4" /> Desligar
-                          </Button>
+                          {(gerencia || e.conduzId === meId) && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setDialogo({ acao: 'reemitir', empresa: e })}
+                              >
+                                <RefreshCw className="mr-1 h-4 w-4" /> Trocar
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setDialogo({ acao: 'revogar', empresa: e })}
+                              >
+                                <XCircle className="mr-1 h-4 w-4" /> Desligar
+                              </Button>
+                            </>
+                          )}
                         </>
                       ) : e.situacao !== 'realizado' || !tipo.umaVezPorEmpresa ? (
                         <Button
@@ -518,16 +659,18 @@ function EmpresasDoTipo({
                           {e.link ? 'Novo link' : 'Gerar link'}
                         </Button>
                       ) : null}
-                      {e.reservaAtiva && e.situacao === 'agendado' && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive"
-                          onClick={() => setDialogo({ acao: 'cancelar', empresa: e })}
-                        >
-                          Cancelar reunião
-                        </Button>
-                      )}
+                      {e.reservaAtiva &&
+                        e.situacao === 'agendado' &&
+                        (gerencia || e.conduzId === meId) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive"
+                            onClick={() => setDialogo({ acao: 'cancelar', empresa: e })}
+                          >
+                            Cancelar reunião
+                          </Button>
+                        )}
                     </div>
                   </td>
                 </tr>
@@ -726,7 +869,6 @@ function Dialogo({
 
 type Formulario = {
   nome: string;
-  hostId: string;
   duracaoMin: string;
   passoMin: string;
   antecedenciaHoras: string;
@@ -744,7 +886,6 @@ type Formulario = {
 };
 const doTipo = (t: TipoDeAgendamento): Formulario => ({
   nome: t.nome,
-  hostId: t.hostId,
   duracaoMin: String(t.duracaoMin),
   passoMin: String(t.passoMin),
   antecedenciaHoras: String(t.antecedenciaHoras),
@@ -765,13 +906,11 @@ function ConfiguracaoDoTipo({
   tipo,
   gerencia,
   umaVez,
-  equipe,
   feito,
 }: {
   tipo: TipoDeAgendamento;
   gerencia: boolean;
   umaVez: boolean;
-  equipe: Array<{ id: string; nome: string }>;
   feito: () => void;
 }) {
   const [aberto, setAberto] = React.useState(false);
@@ -781,13 +920,13 @@ function ConfiguracaoDoTipo({
 
   const salvar = async () => {
     setSalvando(true);
-    const { hostId, umaVezPorEmpresa, etapa, ...resto } = f;
+    const { umaVezPorEmpresa, etapa, ...resto } = f;
     const daEtapa = ETAPAS_DE_REUNIAO.find((e) => `${e.casa}:${e.etapaId}` === etapa);
     const r = await enviar('/api/agenda/agendamentos/tipos', 'PATCH', {
       id: tipo.id,
       ...resto,
       ...(gerencia
-        ? { hostId, etapa: daEtapa ? { casa: daEtapa.casa, etapaId: daEtapa.etapaId } : null }
+        ? { etapa: daEtapa ? { casa: daEtapa.casa, etapaId: daEtapa.etapaId } : null }
         : {}),
       ...(umaVez ? { umaVezPorEmpresa } : {}),
     });
@@ -820,15 +959,16 @@ function ConfiguracaoDoTipo({
             )}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Com {tipo.hostNome ?? '—'} · {tipo.duracaoMin} min · horários a cada {tipo.passoMin} min
-            · de {tipo.antecedenciaHoras} h a {tipo.horizonteDias} dias à frente
+            {tipo.duracaoMin} min · horários a cada {tipo.passoMin} min · de{' '}
+            {tipo.antecedenciaHoras} h a {tipo.horizonteDias} dias à frente
             {tipo.faixaInicio ? ` · só das ${tipo.faixaInicio} às ${tipo.faixaFim}` : ''} ·{' '}
             {tipo.gravar ? 'gravada' : 'sem gravação'}
             {tipo.onboarding ? ' · fora do ExecScore' : ''}
           </p>
           <p className="text-xs text-muted-foreground">
-            Os horários seguem o expediente, os bloqueios e as regras de{' '}
-            {tipo.hostNome ?? 'quem conduz'} em &quot;Minha disponibilidade&quot;, na agenda.
+            Quem gera o link conduz: os horários seguem o expediente, os bloqueios e as reuniões
+            dessa pessoa na agenda (&quot;Minha disponibilidade&quot;).
+            {tipo.hostId ? ` Links antigos, sem quem conduz gravado: ${tipo.hostNome ?? '—'}.` : ''}
           </p>
         </div>
         <Button
@@ -861,23 +1001,6 @@ function ConfiguracaoDoTipo({
                   {ETAPAS_DE_REUNIAO.map((e) => (
                     <SelectItem key={`${e.casa}:${e.etapaId}`} value={`${e.casa}:${e.etapaId}`}>
                       Casa Financeira · {e.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {gerencia && equipe.length > 0 && (
-            <div className="grid gap-1.5">
-              <Label htmlFor="t-host">Quem conduz</Label>
-              <Select value={f.hostId} onValueChange={(v) => setF({ ...f, hostId: v })}>
-                <SelectTrigger id="t-host">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {equipe.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.nome}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -984,24 +1107,17 @@ const ETAPA_GERAL = 'geral';
 function NovoTipo({
   aberto,
   fechar,
-  gerencia,
-  meId,
-  equipe,
   criado,
 }: {
   aberto: boolean;
   fechar: () => void;
-  gerencia: boolean;
-  meId: string;
-  equipe: Array<{ id: string; nome: string }>;
   criado: (id: string) => void;
 }) {
-  const vazio = { nome: '', duracaoMin: '60', hostId: meId, etapa: ETAPA_GERAL };
-  const [f, setF] = React.useState(vazio);
+  const [f, setF] = React.useState({ nome: '', duracaoMin: '60', etapa: ETAPA_GERAL });
   const [salvando, setSalvando] = React.useState(false);
   React.useEffect(() => {
-    if (aberto) setF({ nome: '', duracaoMin: '60', hostId: meId, etapa: ETAPA_GERAL });
-  }, [aberto, meId]);
+    if (aberto) setF({ nome: '', duracaoMin: '60', etapa: ETAPA_GERAL });
+  }, [aberto]);
 
   const salvar = async () => {
     setSalvando(true);
@@ -1011,14 +1127,13 @@ function NovoTipo({
       nome,
       duracaoMin: Number(f.duracaoMin),
       titulo: `${nome} · {empresa}`,
-      ...(gerencia ? { hostId: f.hostId } : {}),
-      ...(gerencia && etapa ? { etapa: { casa: etapa.casa, etapaId: etapa.etapaId } } : {}),
+      ...(etapa ? { etapa: { casa: etapa.casa, etapaId: etapa.etapaId } } : {}),
     });
     setSalvando(false);
     const tipo = r?.tipo as TipoDeAgendamento | undefined;
     if (tipo) {
-      toast.success('Agendamento criado', {
-        description: 'Agora é só gerar o link de cada empresa.',
+      toast.success('Tipo de reunião criado', {
+        description: 'A equipe já pode gerar o próprio link com ele.',
       });
       criado(tipo.id);
     }
@@ -1028,9 +1143,9 @@ function NovoTipo({
     <Dialog open={aberto} onOpenChange={(v) => !v && fechar()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Novo agendamento</DialogTitle>
+          <DialogTitle>Novo tipo de reunião</DialogTitle>
           <DialogDescription>
-            Os horários oferecidos seguem a disponibilidade de quem conduz, na agenda. Antecedência,
+            Um modelo para a equipe: quem gera o link conduz, com a própria agenda. Antecedência,
             dias à frente e o resto você ajusta depois, em Configurar.
           </DialogDescription>
         </DialogHeader>
@@ -1056,52 +1171,32 @@ function NovoTipo({
               </SelectContent>
             </Select>
           </div>
-          {gerencia && equipe.length > 0 && (
-            <div className="grid gap-1.5">
-              <Label htmlFor="n-host">Quem conduz</Label>
-              <Select value={f.hostId} onValueChange={(v) => setF({ ...f, hostId: v })}>
-                <SelectTrigger id="n-host">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {!equipe.some((m) => m.id === meId) && <SelectItem value={meId}>Eu</SelectItem>}
-                  {equipe.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.id === meId ? `${m.nome} (eu)` : m.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {gerencia && (
-            <div className="grid gap-1.5">
-              <Label htmlFor="n-etapa">Ligado ao Plan</Label>
-              <Select value={f.etapa} onValueChange={(v) => setF({ ...f, etapa: v })}>
-                <SelectTrigger id="n-etapa">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ETAPA_GERAL}>Geral (sem ligação com o Plan)</SelectItem>
-                  {ETAPAS_DE_REUNIAO.map((e) => (
-                    <SelectItem key={`${e.casa}:${e.etapaId}`} value={`${e.casa}:${e.etapaId}`}>
-                      Casa Financeira · {e.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                Ligado a uma etapa, a reunião realizada conclui a etapa no Plan.
-              </p>
-            </div>
-          )}
+          <div className="grid gap-1.5">
+            <Label htmlFor="n-etapa">Ligado ao Plan</Label>
+            <Select value={f.etapa} onValueChange={(v) => setF({ ...f, etapa: v })}>
+              <SelectTrigger id="n-etapa">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ETAPA_GERAL}>Geral (sem ligação com o Plan)</SelectItem>
+                {ETAPAS_DE_REUNIAO.map((e) => (
+                  <SelectItem key={`${e.casa}:${e.etapaId}`} value={`${e.casa}:${e.etapaId}`}>
+                    Casa Financeira · {e.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Ligado a uma etapa, a reunião realizada conclui a etapa no Plan.
+            </p>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={fechar}>
             Cancelar
           </Button>
           <Button onClick={() => void salvar()} disabled={salvando || f.nome.trim().length < 2}>
-            {salvando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Criar agendamento
+            {salvando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Criar tipo
           </Button>
         </DialogFooter>
       </DialogContent>
