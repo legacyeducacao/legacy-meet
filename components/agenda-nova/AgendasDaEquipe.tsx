@@ -33,18 +33,22 @@ function Bolinha({ nome, minha }: { nome: string | null; minha?: boolean }) {
 
 /**
  * "Agendas": a própria e, só para ver, a de colegas. As reuniões de outra
- * pessoa aparecem em cinza e sem o link da sala.
+ * pessoa aparecem em cinza e sem o link da sala; quem não tem "Ver a agenda da
+ * equipe" vê só os horários, como "Ocupado".
  */
 export function AgendasDaEquipe({
   eu,
   equipe,
   escolhidos,
   mudar,
+  completa = false,
 }: {
   eu: Pessoa;
   equipe: Pessoa[];
   escolhidos: string[];
   mudar: (ids: string[]) => void;
+  /** Vê título, cliente e participantes das reuniões dos colegas. */
+  completa?: boolean;
 }) {
   const [busca, setBusca] = React.useState('');
   const porId = new Map(equipe.map((m) => [m.id, m]));
@@ -128,7 +132,9 @@ export function AgendasDaEquipe({
       )}
       {vistos.length > 0 && (
         <p className="px-2 text-[11px] leading-snug text-muted-foreground">
-          As reuniões dos outros aparecem em cinza, só para ver.
+          {completa
+            ? 'As reuniões dos outros aparecem em cinza, só para ver.'
+            : 'Dos colegas, você vê só os horários ocupados.'}
         </p>
       )}
     </section>

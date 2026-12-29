@@ -22,6 +22,8 @@ import {
   mostrarNaTela,
   numeroDoDia,
   podeNavegar,
+  porPeriodo,
+  proximosHorarios,
   proximoDiaComHorario,
   rotuloDoMes,
   seteDias,
@@ -44,6 +46,7 @@ export function CalendarioPublico({
   escolhida,
   onEscolher,
   mostrarVagas = true,
+  emGrade = false,
 }: {
   sessoes: SessaoPublica[];
   /** Hoje em Brasília (YYYY-MM-DD). */
@@ -56,11 +59,17 @@ export function CalendarioPublico({
   onEscolher: (s: SessaoPublica) => void;
   /** false: horário individual (agendamento pessoal), sem a contagem de vagas. */
   mostrarVagas?: boolean;
+  /**
+   * Horários em grade compacta (só o início, divididos em Manhã/Tarde/Noite) e a
+   * lista do Mês com a mesma largura do calendário: para muitos horários por dia
+   * (agendamento pessoal). Sem isso, a lista é uma coluna estreita e comprida.
+   */
+  emGrade?: boolean;
 }) {
   const porData = React.useMemo(() => horariosPorData(sessoes), [sessoes]);
   const datas = React.useMemo(() => [...porData.keys()], [porData]);
   const limites = limitesDoCalendario(datas, hoje);
-  const comum: Comum = { porData, datas, limites, hoje, dia, onDia, escolhida, onEscolher };
+  const comum: Comum = { porData, datas, limites, hoje, dia, onDia, escolhida, onEscolher, emGrade };
 
   return (
     <ContextoDasVagas.Provider value={mostrarVagas}>
@@ -104,9 +113,10 @@ interface Comum {
   onDia: (data: string) => void;
   escolhida: string | null;
   onEscolher: (s: SessaoPublica) => void;
+  emGrade: boolean;
 }
 
-function VisaoMes({ porData, datas, limites, hoje, dia, onDia, escolhida, onEscolher }: Comum) {
+function VisaoMes({ porData, datas, limites, hoje, dia, onDia, escolhida, onEscolher, emGrade }: Comum) {
   const idDaLista = React.useId();
   const lista = React.useRef<HTMLElement>(null);
   const clicouNoDia = React.useRef(false);
@@ -120,7 +130,7 @@ function VisaoMes({ porData, datas, limites, hoje, dia, onDia, escolhida, onEsco
   }, [dia]);
 
   return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(15rem,17rem)] md:gap-0">
+    <div className={cn('grid gap-6 md:gap-0', emGrade ? 'md:grid-cols-2' : 'md:grid-cols-[minmax(0,1fr)_minmax(15rem,17rem)]')}>
       <div className="md:pr-8">
         <Navegacao
           titulo={rotuloDoMes(dia)}
@@ -188,9 +198,17 @@ function VisaoMes({ porData, datas, limites, hoje, dia, onDia, escolhida, onEsco
           )}
         </div>
         {horariosDoDia.length > 0 ? (
-          <ListaDeHorarios sessoes={horariosDoDia} escolhida={escolhida} onEscolher={onEscolher} />
+          emGrade ? (
+            <GradeDeHorarios sessoes={horariosDoDia} escolhida={escolhida} onEscolher={onEscolher} />
+          ) : (
+            <ListaDeHorarios sessoes={horariosDoDia} escolhida={escolhida} onEscolher={onEscolher} />
+          )
         ) : (
           <SemHorarios texto="Escolha um dos dias destacados no calendário." datas={datas} depoisDe={dia} onDia={onDia} />
+        )}
+        {/* Poucas sessões por dia (kickoff em grupo): os próximos horários já ficam à mão, sem caçar no calendário. */}
+        {!emGrade && horariosDoDia.length > 0 && (
+          <ProximosHorarios sessoes={proximosHorarios(porData, dia, Math.max(0, 4 - horariosDoDia.length))} escolhida={escolhida} onEscolher={onEscolher} />
         )}
       </section>
     </div>
@@ -254,7 +272,7 @@ function VisaoSemana({ porData, datas, limites, hoje, dia, onDia, escolhida, onE
   );
 }
 
-function VisaoDia({ porData, datas, limites, hoje, dia, onDia, escolhida, onEscolher }: Comum) {
+function VisaoDia({ porData, datas, limites, hoje, dia, onDia, escolhida, onEscolher, emGrade }: Comum) {
   const doDia = porData.get(dia) ?? [];
   return (
     <div className="space-y-4">
@@ -268,9 +286,16 @@ function VisaoDia({ porData, datas, limites, hoje, dia, onDia, escolhida, onEsco
         onNavegar={(passo) => onDia(diaAoNavegar('dia', dia, passo, datas, limites))}
       />
       {doDia.length > 0 ? (
-        <ListaDeHorarios sessoes={doDia} escolhida={escolhida} onEscolher={onEscolher} className="sm:grid-cols-2 xl:grid-cols-3" />
+        emGrade ? (
+          <GradeDeHorarios sessoes={doDia} escolhida={escolhida} onEscolher={onEscolher} colunas="grid-cols-3 sm:grid-cols-4 lg:grid-cols-6" />
+        ) : (
+          <ListaDeHorarios sessoes={doDia} escolhida={escolhida} onEscolher={onEscolher} className="sm:grid-cols-2 xl:grid-cols-3" />
+        )
       ) : (
         <SemHorarios texto="Não há horários neste dia." datas={datas} depoisDe={dia} onDia={onDia} />
+      )}
+      {!emGrade && doDia.length > 0 && (
+        <ProximosHorarios sessoes={proximosHorarios(porData, dia, Math.max(0, 4 - doDia.length))} escolhida={escolhida} onEscolher={onEscolher} />
       )}
     </div>
   );
@@ -354,22 +379,100 @@ function ListaDeHorarios({
   );
 }
 
+/** Os próximos horários depois do dia em foco, com a data em cada um. */
+function ProximosHorarios({ sessoes, escolhida, onEscolher }: { sessoes: SessaoPublica[]; escolhida: string | null; onEscolher: (s: SessaoPublica) => void }) {
+  const id = React.useId();
+  if (!sessoes.length) return null;
+  return (
+    <div className="space-y-2 border-t border-border pt-4">
+      <p id={id} className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        Próximos horários
+      </p>
+      <ul aria-labelledby={id} className="grid gap-2">
+        {sessoes.map((s) => (
+          <li key={s.id}>
+            <BotaoDeHorario sessao={s} ativo={s.id === escolhida} onEscolher={onEscolher} comData />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Horários em grade compacta, por período do dia (Manhã, Tarde, Noite). */
+function GradeDeHorarios({
+  sessoes,
+  escolhida,
+  onEscolher,
+  colunas = 'grid-cols-3',
+}: {
+  sessoes: SessaoPublica[];
+  escolhida: string | null;
+  onEscolher: (s: SessaoPublica) => void;
+  colunas?: string;
+}) {
+  const id = React.useId();
+  return (
+    <div className="space-y-4">
+      {porPeriodo(sessoes).map(({ periodo, sessoes: doPeriodo }) => (
+        <div key={periodo} className="space-y-2">
+          <p id={`${id}-${periodo}`} className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {periodo}
+          </p>
+          <ul aria-labelledby={`${id}-${periodo}`} className={cn('grid gap-2', colunas)}>
+            {doPeriodo.map((s) => (
+              <li key={s.id}>
+                <BotaoDeHorario sessao={s} ativo={s.id === escolhida} onEscolher={onEscolher} compacto className="w-full min-w-0" />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Horário clicável. O nome lido pelo leitor de tela já traz a data. */
 function BotaoDeHorario({
   sessao: s,
   ativo,
   onEscolher,
   compacto = false,
+  comData = false,
+  className,
 }: {
   sessao: SessaoPublica;
   ativo: boolean;
   onEscolher: (s: SessaoPublica) => void;
   compacto?: boolean;
+  /** Mostra o dia antes do horário (lista de próximos horários, de vários dias). */
+  comData?: boolean;
+  className?: string;
 }) {
   const base = 'border-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
   const cor = ativo ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-primary/30 bg-background hover:border-primary hover:bg-primary/5';
   const detalhe = ativo ? 'text-primary-foreground/85' : 'text-muted-foreground';
   const comVagas = React.useContext(ContextoDasVagas);
+
+  if (comData) {
+    // Uma linha só: dia, horário e vagas (lista de próximos horários, de vários dias).
+    return (
+      <button type="button" aria-pressed={ativo} onClick={() => onEscolher(s)} className={cn(base, cor, 'flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-4 py-2', className)}>
+        <span className="min-w-0">
+          <span className="sr-only">{dataPorExtenso(s.data)}, das </span>
+          <span aria-hidden className={cn('block text-sm font-medium', detalhe)}>
+            {DIAS_CURTOS[diaDaSemanaDe(s.data)]}, {diaMes(s.data)}
+          </span>
+          <span className="block whitespace-nowrap font-semibold tabular-nums">
+            {s.inicio}
+            {' às '}
+            {s.fim}
+          </span>
+        </span>
+        <span className={cn('shrink-0 text-sm', detalhe)}>{ativo ? <Check className="size-5" aria-label="Escolhido" /> : comVagas ? vagas(s.vagas) : null}</span>
+      </button>
+    );
+  }
 
   if (compacto) {
     return (
@@ -377,7 +480,7 @@ function BotaoDeHorario({
         type="button"
         aria-pressed={ativo}
         onClick={() => onEscolher(s)}
-        className={cn(base, cor, 'flex min-h-12 min-w-[5.5rem] flex-col items-center justify-center rounded-lg px-2 py-1 text-center md:w-full md:min-w-0')}
+        className={cn(base, cor, 'flex min-h-12 min-w-[5.5rem] flex-col items-center justify-center rounded-lg px-2 py-1 text-center md:w-full md:min-w-0', className)}
       >
         <span className="sr-only">{dataPorExtenso(s.data)}, das </span>
         <span className="text-base font-semibold tabular-nums">{s.inicio}</span>

@@ -50,13 +50,21 @@ export async function equipeDaFinanceira(): Promise<Set<string>> {
   return out;
 }
 
-/** Reuniões com etapa da casa Financeira (ids), para a agenda da equipe. */
-export async function reunioesDaFinanceira(): Promise<string[]> {
+/** A pessoa é da Executoria Financeira? Uma consulta só (roda a cada carga da agenda). */
+export async function ehDaFinanceira(userId: string): Promise<boolean> {
   const { data, error } = await createAdminSupabase()
-    .from('agenda_reuniao_etapa')
-    .select('meeting_id')
-    .eq('casa', 'financeira')
-    .limit(5000);
-  if (error) return [];
-  return ((data ?? []) as Array<{ meeting_id: string }>).map((x) => x.meeting_id);
+    .from('users')
+    .select('id, role, executor_financeiro, meet_user_profile(time_executoria)')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error || !data) return false;
+  const l = data as unknown as Linha;
+  const p = Array.isArray(l.meet_user_profile) ? l.meet_user_profile[0] : l.meet_user_profile;
+  return (
+    timeDoUsuario({
+      escolha: p?.time_executoria,
+      role: l.role,
+      executorFinanceiro: l.executor_financeiro,
+    }) === 'financeira'
+  );
 }

@@ -4,8 +4,10 @@ import { podeUsarAgendaNova } from '@/lib/agenda/servidor';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { sessoesDeKickoff } from '@/lib/kickoff/servidor';
 import {
+  DIAS_SEM_ETAPA,
   DIAS_SEM_EXECUTORA,
   DIAS_SEM_RESULTADO,
+  financeiraSemEtapa,
   financeiraSemExecutora,
   reunioesSemResultado,
   type LinhaParaPendencia,
@@ -14,6 +16,8 @@ import {
 import { acompanhamento } from '@/lib/agendamento/equipe';
 import { resumir } from '@/lib/agendamento/acompanhamento';
 import { podeVerAgendamentos } from '@/lib/agendamento/rota';
+import { ehDaFinanceira } from '@/lib/agenda/financeira';
+import { empresasComKickoffFinanceiro } from '@/lib/agenda/etapas';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +31,7 @@ export async function GET() {
   if (!user || !user.isStaff || !(await podeUsarAgendaNova(user)))
     return new NextResponse('Não autorizado', { status: 403 });
   const agora = new Date();
-  const [semResultado, links, semExecutora] = await Promise.all([
+  const [semResultado, links, semExecutora, semEtapa] = await Promise.all([
     semResultadoDe(user.id, agora).catch((e) => {
       console.error('agenda pendencias: reuniões sem resultado', e);
       return [];
@@ -40,33 +44,78 @@ export async function GET() {
       console.error('agenda pendencias: sem executora', e);
       return [];
     }),
+    semEtapaDe(user.id, agora).catch((e) => {
+      console.error('agenda pendencias: sem etapa', e);
+      return [];
+    }),
   ]);
-  return NextResponse.json({ semResultado, links, semExecutora } satisfies Pendencias);
+  return NextResponse.json({ semResultado, links, semExecutora, semEtapa } satisfies Pendencias);
+}
+
+/**
+ * Executoria Financeira: reuniões da última semana que a pessoa conduziu com
+ * cliente da casa Financeira e que ficaram sem etapa (não chegam ao Plan nem à
+ * equipe). Para os demais, vazio.
+ */
+async function semEtapaDe(userId: string, agora: Date) {
+  if (!(await ehDaFinanceira(userId))) return [];
+  const admin = createAdminSupabase();
+  const { data, error } = await admin
+    .from('meetings')
+    .select(
+      'id, title, status, scheduled_start_at, scheduled_end_at, tenant_id, client_tenants!inner(name, casa_financeira_ativa), meet_meeting_sector!inner(sector)',
+    )
+    .eq('host_id', userId)
+    .neq('status', 'canceled')
+    .eq('client_tenants.casa_financeira_ativa', true)
+    .eq('meet_meeting_sector.sector', 'executoria')
+    .gte('scheduled_start_at', new Date(agora.getTime() - DIAS_SEM_ETAPA * 86_400_000).toISOString())
+    .lt('scheduled_start_at', agora.toISOString())
+    .limit(200);
+  if (error) throw new Error(error.message);
+  type Linha = Omit<LinhaParaPendencia, 'cliente'> & {
+    client_tenants: { name: string | null } | { name: string | null }[] | null;
+  };
+  const linhas = (data ?? []) as unknown as Linha[];
+  if (!linhas.length) return [];
+  const ids = linhas.map((l) => l.id);
+  const [{ data: etapas, error: eEtapas }, kickoffs, clientesComKickoff] = await Promise.all([
+    admin.from('agenda_reuniao_etapa').select('meeting_id').in('meeting_id', ids),
+    sessoesDeKickoff(ids),
+    empresasComKickoffFinanceiro(),
+  ]);
+  if (eEtapas) throw new Error(eEtapas.message);
+  return financeiraSemEtapa(
+    linhas.map((l) => {
+      const t = Array.isArray(l.client_tenants) ? l.client_tenants[0] : l.client_tenants;
+      return { ...l, cliente: t?.name ?? null };
+    }),
+    new Set(((etapas ?? []) as Array<{ meeting_id: string }>).map((e) => e.meeting_id)),
+    new Set(kickoffs.keys()),
+    agora,
+    clientesComKickoff,
+  );
 }
 
 async function semResultadoDe(userId: string, agora: Date) {
   const admin = createAdminSupabase();
   const de = new Date(agora.getTime() - DIAS_SEM_RESULTADO * 86_400_000).toISOString();
-  const { data: co } = await admin
-    .from('meet_meeting_hosts')
-    .select('meeting_id')
-    .eq('user_id', userId);
-  const coIds = ((co ?? []) as Array<{ meeting_id: string }>)
-    .map((x) => x.meeting_id)
-    .slice(0, 500);
-  const base = () =>
+  const campos = 'id, title, status, scheduled_start_at, scheduled_end_at, client_tenants(name)';
+  const base = (select: string) =>
     admin
       .from('meetings')
-      .select('id, title, status, scheduled_start_at, scheduled_end_at, client_tenants(name)')
+      .select(select)
       .eq('status', 'scheduled')
       .gte('scheduled_start_at', de)
       .lt('scheduled_start_at', agora.toISOString())
       .limit(200);
+  // As que a pessoa conduz e, filtradas no banco pelo período, as em que foi convidada.
   const [donas, coAnfitria] = await Promise.all([
-    base().eq('host_id', userId),
-    coIds.length ? base().in('id', coIds) : Promise.resolve({ data: [], error: null }),
+    base(campos).eq('host_id', userId),
+    base(`${campos}, meet_meeting_hosts!inner(user_id)`).eq('meet_meeting_hosts.user_id', userId),
   ]);
   if (donas.error) throw new Error(donas.error.message);
+  if (coAnfitria.error) throw new Error(coAnfitria.error.message);
   const vistas = new Map<string, LinhaParaPendencia>();
   for (const r of [...(donas.data ?? []), ...(coAnfitria.data ?? [])] as unknown as Array<
     Omit<LinhaParaPendencia, 'cliente'> & {

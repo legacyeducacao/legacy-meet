@@ -5,6 +5,7 @@ import { changeCalendarAttendees, updateCalendarEvent } from '@/lib/calendar';
 import { diffCoHosts, listTeamMembers, normalizeCoHostIds } from '@/lib/meetingHosts';
 import { syncForaDoScore } from '@/lib/execscore';
 import { ehSessaoDeKickoff, SO_PELA_AGENDA } from '@/lib/kickoff/servidor';
+import { garantirEventoGoogle, type ConviteGoogle } from '@/lib/eventoGoogle';
 
 export const dynamic = 'force-dynamic';
 
@@ -121,13 +122,25 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 
   // sincroniza o evento do Google Agenda (notifica os convidados) — não-fatal
+  let google: ConviteGoogle | undefined;
   try {
     const { data: sec } = await admin
       .from('meet_meeting_sector')
       .select('calendar_event_id')
       .eq('meeting_id', id)
       .maybeSingle();
-    const eventId = sec?.calendar_event_id as string | undefined;
+    let eventId = sec?.calendar_event_id as string | undefined;
+    if (!eventId && added.length) {
+      // Reunião sem evento no Google (a criação falhou): convidar alguém cria o
+      // evento agora, já com todos os envolvidos, inclusive quem acabou de entrar.
+      const g = await garantirEventoGoogle(id);
+      if (g.situacao === 'criado') google = 'enviado';
+      else if (g.situacao === 'ja_tinha') eventId = g.eventId;
+      else {
+        google = g.situacao;
+        if (g.situacao === 'falhou') console.error('[meetings/edit] evento do Google não criado:', g.motivo);
+      }
+    }
     if (eventId) {
       if (body.title !== undefined || start) {
         await updateCalendarEvent(eventId, {
@@ -141,10 +154,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         add: added.map(emailOf).filter(Boolean),
         remove: removed.map(emailOf).filter(Boolean),
       });
+      if (added.length) google = 'enviado';
     }
   } catch (e) {
     console.error('[meetings/edit] falha ao atualizar evento no Google Agenda:', e);
+    if (added.length) google = 'falhou';
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, ...(google ? { google } : {}) });
 }

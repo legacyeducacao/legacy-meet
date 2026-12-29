@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { CalendarX2, CheckCircle2, ChevronDown, Link2, UserPlus } from 'lucide-react';
+import { CalendarX2, CheckCircle2, ChevronDown, Link2, Tag, UserPlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Pendencias, ReuniaoSemResultado } from '@/lib/agenda/pendencias';
 import type { Ancora } from './Flutuante';
@@ -37,10 +37,13 @@ export function ParaVoceAgir({
   tz,
   versao,
   abrirReuniao,
+  abertos = false,
 }: {
   tz: string;
   versao: number;
   abrirReuniao: (r: ReuniaoSemResultado, ancora: Ancora) => void;
+  /** Grupos já abertos (na tela Início, onde há espaço para a lista). */
+  abertos?: boolean;
 }) {
   const [p, setP] = React.useState<Pendencias | null>(null);
 
@@ -65,6 +68,7 @@ export function ParaVoceAgir({
   const sem = p.semResultado;
   const links = p.links ?? 0;
   const semExecutora = p.semExecutora ?? [];
+  const semEtapa = p.semEtapa ?? [];
 
   return (
     <section className="space-y-1" aria-labelledby="agenda-agir">
@@ -74,7 +78,7 @@ export function ParaVoceAgir({
       >
         Para você agir
       </p>
-      {sem.length === 0 && links === 0 && semExecutora.length === 0 ? (
+      {sem.length === 0 && links === 0 && semExecutora.length === 0 && semEtapa.length === 0 ? (
         <p className="flex items-center gap-2 px-2 py-1 text-sm text-muted-foreground">
           <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden /> Tudo em dia
         </p>
@@ -88,6 +92,7 @@ export function ParaVoceAgir({
             resto="nos últimos 7 dias"
             tz={tz}
             abrir={abrirReuniao}
+            abertoDeInicio={abertos}
           />
           <Grupo
             itens={semExecutora}
@@ -101,6 +106,21 @@ export function ParaVoceAgir({
             resto="nos próximos 60 dias"
             tz={tz}
             abrir={abrirReuniao}
+            abertoDeInicio={abertos}
+          />
+          <Grupo
+            itens={semEtapa}
+            icone={<Tag className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />}
+            texto={
+              semEtapa.length === 1
+                ? 'reunião de cliente ainda sem KickOff Financeiro'
+                : 'reuniões de cliente ainda sem KickOff Financeiro'
+            }
+            dica="O cliente tem a casa Financeira e ainda não tem o KickOff marcado. Se esta reunião foi o KickOff, abra e marque a etapa: é assim que ele chega ao Plan."
+            resto="nos últimos 7 dias"
+            tz={tz}
+            abrir={abrirReuniao}
+            abertoDeInicio={abertos}
           />
           {links > 0 && (
             <Link
@@ -131,6 +151,7 @@ function Grupo({
   resto,
   tz,
   abrir,
+  abertoDeInicio = false,
 }: {
   itens: ReuniaoSemResultado[];
   icone: React.ReactNode;
@@ -139,8 +160,9 @@ function Grupo({
   resto: string;
   tz: string;
   abrir: (r: ReuniaoSemResultado, ancora: Ancora) => void;
+  abertoDeInicio?: boolean;
 }) {
-  const [aberto, setAberto] = React.useState(false);
+  const [aberto, setAberto] = React.useState(abertoDeInicio);
   if (!itens.length) return null;
   return (
     <div>

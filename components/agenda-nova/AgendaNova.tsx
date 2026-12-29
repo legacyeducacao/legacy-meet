@@ -87,6 +87,8 @@ export interface MeAgenda {
   podeKickoff: boolean;
   /** Gere algum agendamento pelo link (seção /agenda/agendamentos). */
   podeAgendamentos?: boolean;
+  /** Vê a agenda completa dos colegas (admin ou "Ver a agenda da equipe"); sem isso, só "Ocupado". */
+  verEquipe?: boolean;
   /** Comercial: SDR escolhe o Closer responsável ao agendar. */
   funcaoComercial?: 'sdr' | 'closer' | null;
   /** Ids da Executoria Financeira: vêm primeiro ao convidar para uma reunião da Financeira. */
@@ -173,6 +175,8 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     'avulsa',
   ];
   const sdr = me.funcaoComercial === 'sdr';
+  // Executoria Financeira: ao escolher cliente da casa Financeira, a etapa já vem sugerida.
+  const daFinanceira = (me.equipeFinanceira ?? []).includes(me.id);
 
   // Preferências do usuário (visão e calendários). No celular, começa na lista.
   React.useEffect(() => {
@@ -319,6 +323,10 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
         templateId: v.templateId,
         jornadaLegado: !!v.jornadaLegado,
         ...(v.closerId ? { closerId: v.closerId } : {}),
+        // Etapa só vale na Executoria e com cliente da casa Financeira (o servidor confere).
+        ...(v.etapaId && v.setor === 'executoria' && clientes.find((c) => c.id === v.tenantId)?.casaFinanceira
+          ? { etapa: { casa: 'financeira', etapaId: v.etapaId } }
+          : {}),
         justificativa,
         confirmado,
         ...(v.tipo === KICKOFF_TIPO ? { tipo: KICKOFF_TIPO, capacidade: v.capacidade } : {}),
@@ -333,8 +341,9 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
       toast.error('Não foi possível criar', { description: await textoErro(res) });
       return false;
     }
-    const j = (await res.json()) as { ids: string[]; ocorrencias: number };
+    const j = (await res.json()) as { ids: string[]; ocorrencias: number; avisoEtapa?: string };
     setConflito(null);
+    if (j.avisoEtapa) toast.warning(j.avisoEtapa);
     toast.success(j.ocorrencias > 1 ? `${j.ocorrencias} reuniões criadas` : 'Reunião criada', {
       action: {
         label: 'Desfazer',
@@ -627,13 +636,20 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
       toast.error('Não foi possível atualizar quem participa', { description: await textoErro(res) });
       return false;
     }
+    const { google } = (await res.json().catch(() => ({}))) as { google?: 'enviado' | 'sem_google' | 'falhou' };
     const nome = (id: string) => equipe.find((m) => m.id === id)?.name ?? ev.participantes?.find((p) => p.id === id)?.nome ?? 'Sem nome';
     const participantes = ids.map((id) => ({ id, nome: nome(id) }));
     setEventos((lista) => lista.map((e) => (e.id === ev.id ? { ...e, participantes } : e)));
     setDetalhe((d) => (d && d.evento.id === ev.id ? { ...d, evento: { ...d.evento, participantes } } : d));
     setVersaoPendencias((v) => v + 1);
     const novo = ids.find((id) => !antes.includes(id));
-    toast.success(novo ? `Convite enviado para ${nome(novo)} pelo Google Agenda` : 'Participação atualizada');
+    if (!novo) toast.success('Participação atualizada');
+    else if (google === 'falhou')
+      toast.warning(`${nome(novo)} entrou na reunião, mas o convite do Google Agenda não saiu`, {
+        description: 'A reunião já aparece no Meet para essa pessoa. Tente convidar de novo daqui a pouco ou avise por outro canal.',
+      });
+    else if (google === 'enviado') toast.success(`Convite enviado para ${nome(novo)} pelo Google Agenda`);
+    else toast.success(`${nome(novo)} agora participa da reunião`);
     return true;
   };
   const definirEtapa = async (ev: EventoDTO, etapa: EtapaDaReuniao | null) => {
@@ -719,6 +735,16 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     irPara(localYmd(new Date(r.inicio), tz), visao === 'lista' ? undefined : 'dia');
     setAbrirAoCarregar({ id: r.id, ancora });
   };
+  // Vindo de outra tela (ex.: Início › Para você agir): /agenda?reuniao=<id>&inicio=<iso>
+  React.useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get('reuniao');
+    const inicio = q.get('inicio');
+    if (!id || !inicio || Number.isNaN(Date.parse(inicio))) return;
+    abrirPendencia({ id, inicio, titulo: '', cliente: null }, { x: window.innerWidth / 2, y: window.innerHeight / 3 });
+    window.history.replaceState(null, '', window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   React.useEffect(() => {
     if (!abrirAoCarregar) return;
     const ev = eventos.find((e) => e.id === abrirAoCarregar.id);
@@ -827,6 +853,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
         equipe={equipe}
         escolhidos={executoresExtras.filter((x) => x !== me.id)}
         mudar={setExecutoresExtras}
+        completa={!!me.verEquipe}
       />
 
       <section className="space-y-1" aria-labelledby="agenda-reunioes">
@@ -1057,6 +1084,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           setores={setores}
           sdr={sdr}
           clientes={clientes}
+          daFinanceira={daFinanceira}
           onFechar={() => setRapida(null)}
           onSalvar={(v) => enviarCriacao({ ...valoresIniciais(rapida.inicio, rapida.fim, v.setor), ...v })}
           onMaisOpcoes={(v) => {
@@ -1135,6 +1163,7 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           equipe={equipe}
           meId={me.id}
           modelos={modelos}
+          daFinanceira={daFinanceira}
           onFechar={() => setFormulario(null)}
           onSalvar={salvarFormulario}
         />

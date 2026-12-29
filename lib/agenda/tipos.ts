@@ -50,6 +50,13 @@ export interface EventoDTO {
   turma?: string | null;
   /** Pode mover, editar e excluir. */
   podeEditar: boolean;
+  /**
+   * Da própria pessoa (dona, anfitriã adicional ou do cliente dela na
+   * Financeira), e não de colega que ela só acompanha. A tela Início mostra só estas.
+   */
+  minha?: boolean;
+  /** Dona ou anfitriã adicional: quem pode abrir a sala (POST /api/meetings/start). */
+  anfitria?: boolean;
   /** Reunião em andamento: o anfitrião ainda muda o título e o término (só pelo formulário). */
   podeEditarEmAndamento?: boolean;
   /** Sessão de kickoff do Impulsão (reunião da agenda sem sala do Meet). */
@@ -79,6 +86,18 @@ export const ETAPAS_DE_REUNIAO: ReadonlyArray<EtapaDaReuniao & { nome: string }>
   { casa: 'financeira', etapaId: 1, nome: 'KickOff Financeiro' },
   { casa: 'financeira', etapaId: 6, nome: 'Reunião de rotinas e acordos' },
 ];
+
+/**
+ * Etapa sugerida ao escolher o cliente: só para a Executoria Financeira e
+ * cliente com a casa ligada; KickOff se ainda não foi feito, senão Rotinas.
+ */
+export function etapaSugerida(
+  daFinanceira: boolean,
+  cliente: { casaFinanceira?: boolean; kickoffFinanceiroFeito?: boolean } | null | undefined,
+): number | null {
+  if (!daFinanceira || !cliente?.casaFinanceira) return null;
+  return cliente.kickoffFinanceiroFeito ? 6 : 1;
+}
 
 export function nomeDaEtapa(e: EtapaDaReuniao | null | undefined): string | null {
   if (!e) return null;

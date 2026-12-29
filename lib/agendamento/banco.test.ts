@@ -226,6 +226,7 @@ beforeAll(async () => {
   await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
   await db.exec(sqlDoRepo('integracoes/agendamento/003_link_de_quem_gera.sql'));
   await db.exec(sqlDoRepo('integracoes/agendamento/004_acompanhamento.sql'));
+  await db.exec(sqlDoRepo('integracoes/agendamento/005_ver_agenda_da_equipe.sql'));
 }, 60_000);
 
 afterAll(async () => {
@@ -235,7 +236,7 @@ afterAll(async () => {
 describe('migration', () => {
   it('a permissão nova entra na lista; as antigas continuam valendo e uma inventada não', async () => {
     await db.query(
-      "update public.meet_user_profile set capacidades = '{agendamento.manage,gravacoes.ver_todas,kickoff_impulsao.manage}' where user_id = $1",
+      "update public.meet_user_profile set capacidades = '{agendamento.manage,gravacoes.ver_todas,kickoff_impulsao.manage,agenda.ver_equipe}' where user_id = $1",
       [OUTRO],
     );
     const e = await falha(
@@ -255,6 +256,7 @@ describe('migration', () => {
     await db.exec(sqlDoRepo('integracoes/agendamento/002_etapa_da_reuniao.sql'));
     await db.exec(sqlDoRepo('integracoes/agendamento/003_link_de_quem_gera.sql'));
     await db.exec(sqlDoRepo('integracoes/agendamento/004_acompanhamento.sql'));
+    await db.exec(sqlDoRepo('integracoes/agendamento/005_ver_agenda_da_equipe.sql'));
   });
 
   it('as tabelas e as funções do link ficam fechadas para anon e authenticated', async () => {

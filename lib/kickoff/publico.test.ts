@@ -184,3 +184,31 @@ describe('endereço oficial dos links (KICKOFF_PUBLIC_BASE_URL)', () => {
     );
   });
 });
+
+describe('porPeriodo', () => {
+  it('separa em Manhã, Tarde e Noite, na ordem, só com os períodos que têm horário', async () => {
+    const { porPeriodo } = await import('./publicoCalendario');
+    const s = (inicio: string) => ({ inicio });
+    expect(porPeriodo([s('08:00'), s('11:30'), s('12:00'), s('17:30')])).toEqual([
+      { periodo: 'Manhã', sessoes: [s('08:00'), s('11:30')] },
+      { periodo: 'Tarde', sessoes: [s('12:00'), s('17:30')] },
+    ]);
+    expect(porPeriodo([s('18:00')])).toEqual([{ periodo: 'Noite', sessoes: [s('18:00')] }]);
+    expect(porPeriodo([])).toEqual([]);
+  });
+});
+
+describe('proximosHorarios', () => {
+  it('pega os horários dos dias seguintes, em ordem, até o limite', async () => {
+    const { proximosHorarios } = await import('./publicoCalendario');
+    const s = (id: string, data: string) => ({ id, data });
+    const porData = new Map([
+      ['2027-01-07', [s('b', '2027-01-07')]],
+      ['2027-01-05', [s('a', '2027-01-05')]],
+      ['2027-01-12', [s('c', '2027-01-12'), s('d', '2027-01-12')]],
+    ]);
+    expect(proximosHorarios(porData, '2027-01-05', 2).map((x) => x.id)).toEqual(['b', 'c']);
+    expect(proximosHorarios(porData, '2027-01-12', 3)).toEqual([]);
+    expect(proximosHorarios(porData, '2027-01-01', 0)).toEqual([]);
+  });
+});

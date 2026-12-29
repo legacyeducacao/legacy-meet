@@ -20,7 +20,8 @@ import {
   type Frequencia,
   type Repeticao,
 } from '@/lib/agenda/visao';
-import type { ConflitoDTO } from '@/lib/agenda/tipos';
+import { etapaSugerida, type ConflitoDTO } from '@/lib/agenda/tipos';
+import { CampoEtapaFinanceira } from './CampoEtapaFinanceira';
 import { pedeSoConfirmacao } from '@/lib/agenda/regras';
 import { CAPACIDADE_MAX, CAPACIDADE_MIN, CAPACIDADE_PADRAO } from '@/lib/kickoff/regras';
 import { ListaConflitos } from './Dialogos';
@@ -59,6 +60,8 @@ export interface ValoresEvento {
   capacidade?: number;
   /** SDR no Comercial: Closer responsável (dono da reunião). */
   closerId?: string;
+  /** Etapa da casa Financeira que a reunião cumpre (só na criação; null = nenhuma). */
+  etapaId?: number | null;
 }
 
 export interface ModeloSerie {
@@ -88,9 +91,12 @@ export function FormularioEvento({
   equipe,
   meId,
   modelos = [],
+  daFinanceira = false,
   onFechar,
   onSalvar,
 }: {
+  /** Quem cria é da Executoria Financeira: a etapa já vem sugerida. */
+  daFinanceira?: boolean;
   modelos?: ModeloSerie[];
   inicial: ValoresEvento;
   tz: string;
@@ -121,6 +127,8 @@ export function FormularioEvento({
   const pedeCloser = sdr && !edicao && !kickoff && v.setor === 'comercial';
   const escolherCloser = React.useCallback((id: string) => setV((x) => ({ ...x, closerId: id || undefined })), []);
   const set = <K extends keyof ValoresEvento>(k: K, val: ValoresEvento[K]) => setV((x) => ({ ...x, [k]: val }));
+  const cliente = clientes.find((c) => c.id === v.tenantId);
+  const pedeEtapa = !edicao && !kickoff && v.setor === 'executoria' && !!cliente?.casaFinanceira;
   const rep = v.repeticao;
   const setRep = (r: Partial<Repeticao>) => set('repeticao', { ...rep, ...r });
 
@@ -350,7 +358,9 @@ export function FormularioEvento({
               <Label>Cliente</Label>
               <SearchableSelect
                 value={v.tenantId}
-                onValueChange={(x) => set('tenantId', x)}
+                onValueChange={(x) =>
+                  setV((atual) => ({ ...atual, tenantId: x, etapaId: etapaSugerida(daFinanceira, clientes.find((c) => c.id === x)) }))
+                }
                 options={clientes.map((c) => ({ value: c.id, label: c.name }))}
                 placeholder={clientes.length ? 'Selecione o cliente' : 'Carregando clientes…'}
                 searchPlaceholder="Buscar cliente…"
@@ -358,6 +368,7 @@ export function FormularioEvento({
               />
             </div>
           )}
+          {pedeEtapa && <CampoEtapaFinanceira valor={v.etapaId ?? null} onChange={(x) => set('etapaId', x)} />}
 
           <div className="grid grid-cols-[1fr_auto_auto] gap-2">
             <div className="space-y-1.5">

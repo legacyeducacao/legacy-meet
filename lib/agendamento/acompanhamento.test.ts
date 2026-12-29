@@ -10,6 +10,8 @@ import {
 
 // Terça, 29/12/2026, 10h em Brasília.
 const AGORA = new Date('2026-12-29T13:00:00Z');
+/** Link criado antes das reuniões dos exemplos (o que o cliente usou para marcar). */
+const ANTES = '2026-11-01T13:00:00Z';
 
 const linha = (p: Partial<LinhaAcompanhada>): LinhaAcompanhada => ({
   tipoId: 't',
@@ -108,7 +110,10 @@ describe('o que cada empresa precisa', () => {
 
   it('faltou ou cancelado: o próximo passo depende de o link ainda valer', () => {
     expect(
-      lerEmpresa(linha({ situacao: 'faltou', inicio: '2026-12-22T17:00:00Z' }), AGORA),
+      lerEmpresa(
+        linha({ situacao: 'faltou', inicio: '2026-12-22T17:00:00Z', linkCriadoEm: ANTES }),
+        AGORA,
+      ),
     ).toMatchObject({
       atencao: true,
       estado: 'Faltou à reunião de 22/12',
@@ -133,6 +138,28 @@ describe('o que cada empresa precisa', () => {
     ).toBe(true);
   });
 
+  it('reunião encerrada e link novo gerado depois dela: vale o link', () => {
+    const novo = {
+      inicio: '2026-11-10T13:00:00Z',
+      linkCriadoEm: '2026-12-20T13:00:00Z',
+      aberturas: 3,
+      ultimaAbertura: '2026-12-28T13:00:00Z',
+    };
+    for (const situacao of ['realizado', 'cancelado', 'faltou'] as const)
+      expect(lerEmpresa(linha({ situacao, ...novo }), AGORA)).toMatchObject({
+        grupo: 'aguardando',
+        atencao: true,
+        estado: 'Abriu o link 3 vezes (a última ontem) e não marcou',
+      });
+    // O link é de antes da reunião: continua valendo o resultado dela.
+    expect(
+      lerEmpresa(
+        linha({ situacao: 'realizado', inicio: '2026-12-22T13:00:00Z', linkCriadoEm: ANTES }),
+        AGORA,
+      ).grupo,
+    ).toBe('realizado');
+  });
+
   it('sem link valendo: gerar outro', () => {
     expect(lerEmpresa(linha({ situacao: 'sem_link', linkExpirado: true }), AGORA)).toMatchObject({
       atencao: true,
@@ -151,9 +178,24 @@ describe('resumo e ordem', () => {
       inicio: '2027-01-05T13:00:00Z',
       fim: '2027-01-05T14:00:00Z',
     }),
-    linha({ empresa: 'Faltou', situacao: 'faltou', inicio: '2026-12-20T13:00:00Z' }),
-    linha({ empresa: 'Feita em dezembro', situacao: 'realizado', inicio: '2026-12-10T13:00:00Z' }),
-    linha({ empresa: 'Feita em novembro', situacao: 'realizado', inicio: '2026-11-10T13:00:00Z' }),
+    linha({
+      empresa: 'Faltou',
+      situacao: 'faltou',
+      inicio: '2026-12-20T13:00:00Z',
+      linkCriadoEm: ANTES,
+    }),
+    linha({
+      empresa: 'Feita em dezembro',
+      situacao: 'realizado',
+      inicio: '2026-12-10T13:00:00Z',
+      linkCriadoEm: ANTES,
+    }),
+    linha({
+      empresa: 'Feita em novembro',
+      situacao: 'realizado',
+      inicio: '2026-11-10T13:00:00Z',
+      linkCriadoEm: ANTES,
+    }),
   ];
 
   it('os números do topo', () => {
