@@ -25,6 +25,17 @@ export const MIN_ITENS_PARA_BUSCA = 8
  */
 const SelectAbertoContext = React.createContext(false)
 
+/**
+ * Selects abertos agora e a hora do último fechamento. A lista do select fica
+ * num portal fora do modal: o clique (ou Esc) que fecha a lista não pode
+ * fechar o modal junto. O Dialog consulta isto (selectAcabouDeFechar).
+ */
+let selectsAbertos = 0
+let ultimoFechamentoDeSelect = 0
+export function selectAcabouDeFechar(): boolean {
+ return selectsAbertos > 0 || Date.now() - ultimoFechamentoDeSelect < 400
+}
+
 function Select({
  open,
  defaultOpen,
@@ -33,6 +44,16 @@ function Select({
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
  const [abertoInterno, setAbertoInterno] = React.useState(defaultOpen ?? false)
  const aberto = open ?? abertoInterno
+
+ // Conta este select como aberto enquanto estiver aberto (e solta ao desmontar).
+ React.useEffect(() => {
+ if (!aberto) return
+ selectsAbertos++
+ return () => {
+ selectsAbertos--
+ ultimoFechamentoDeSelect = Date.now()
+ }
+ }, [aberto])
 
  return (
  <SelectAbertoContext.Provider value={aberto}>
