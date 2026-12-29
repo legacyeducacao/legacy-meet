@@ -54,7 +54,7 @@ describe('GET /api/agenda/pendencias', () => {
   it('links sempre da própria pessoa (mesmo para quem gerencia)', async () => {
     const j = await (await GET()).json();
     expect(state.acompanhados).toEqual(['eu']);
-    expect(j).toEqual({ semResultado: [], links: 1 });
+    expect(j).toEqual({ semResultado: [], links: 1, semExecutora: [] });
   });
 
   it('sem acesso aos links: links null', async () => {

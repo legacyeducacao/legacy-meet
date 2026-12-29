@@ -4,7 +4,9 @@ import { podeUsarAgendaNova } from '@/lib/agenda/servidor';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { sessoesDeKickoff } from '@/lib/kickoff/servidor';
 import {
+  DIAS_SEM_EXECUTORA,
   DIAS_SEM_RESULTADO,
+  financeiraSemExecutora,
   reunioesSemResultado,
   type LinhaParaPendencia,
   type Pendencias,
@@ -25,7 +27,7 @@ export async function GET() {
   if (!user || !user.isStaff || !(await podeUsarAgendaNova(user)))
     return new NextResponse('Não autorizado', { status: 403 });
   const agora = new Date();
-  const [semResultado, links] = await Promise.all([
+  const [semResultado, links, semExecutora] = await Promise.all([
     semResultadoDe(user.id, agora).catch((e) => {
       console.error('agenda pendencias: reuniões sem resultado', e);
       return [];
@@ -34,8 +36,12 @@ export async function GET() {
       console.error('agenda pendencias: links', e);
       return null;
     }),
+    semExecutoraDe(user.id, agora).catch((e) => {
+      console.error('agenda pendencias: sem executora', e);
+      return [];
+    }),
   ]);
-  return NextResponse.json({ semResultado, links } satisfies Pendencias);
+  return NextResponse.json({ semResultado, links, semExecutora } satisfies Pendencias);
 }
 
 async function semResultadoDe(userId: string, agora: Date) {
@@ -73,6 +79,56 @@ async function semResultadoDe(userId: string, agora: Date) {
   const linhas = [...vistas.values()];
   const kickoffs = await sessoesDeKickoff(linhas.map((l) => l.id));
   return reunioesSemResultado(linhas, new Set(kickoffs.keys()), agora);
+}
+
+/** Próximas reuniões da Financeira que a pessoa conduz, sem executora convidada. */
+async function semExecutoraDe(userId: string, agora: Date) {
+  const admin = createAdminSupabase();
+  const { data, error } = await admin
+    .from('meetings')
+    .select(
+      'id, title, status, scheduled_start_at, scheduled_end_at, client_tenants(name), meet_meeting_hosts(user_id)',
+    )
+    .eq('host_id', userId)
+    .eq('status', 'scheduled')
+    .gte('scheduled_start_at', agora.toISOString())
+    .lt(
+      'scheduled_start_at',
+      new Date(agora.getTime() + DIAS_SEM_EXECUTORA * 86_400_000).toISOString(),
+    )
+    .limit(200);
+  if (error) throw new Error(error.message);
+  type Linha = Omit<LinhaParaPendencia, 'cliente'> & {
+    client_tenants: { name: string | null } | { name: string | null }[] | null;
+    meet_meeting_hosts: Array<{ user_id: string }> | null;
+  };
+  const linhas = (data ?? []) as unknown as Linha[];
+  if (!linhas.length) return [];
+  const { data: etapas } = await admin
+    .from('agenda_reuniao_etapa')
+    .select('meeting_id')
+    .eq('casa', 'financeira')
+    .in(
+      'meeting_id',
+      linhas.map((l) => l.id),
+    );
+  const daFinanceira = new Set(
+    ((etapas ?? []) as Array<{ meeting_id: string }>).map((e) => e.meeting_id),
+  );
+  const comConvidado = new Set(
+    linhas
+      .filter((l) => (l.meet_meeting_hosts ?? []).some((h) => h.user_id !== userId))
+      .map((l) => l.id),
+  );
+  return financeiraSemExecutora(
+    linhas.map((l) => {
+      const t = Array.isArray(l.client_tenants) ? l.client_tenants[0] : l.client_tenants;
+      return { ...l, cliente: t?.name ?? null };
+    }),
+    daFinanceira,
+    comConvidado,
+    agora,
+  );
 }
 
 async function linksDe(user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>, agora: Date) {

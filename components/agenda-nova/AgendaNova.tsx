@@ -56,6 +56,7 @@ import { UltimaReuniaoDialog } from '@/components/resumo/UltimaReuniaoButton';
 import { GerarLinkDeAgendamento, type Pessoa } from './GerarLinkDeAgendamento';
 import { ParaVoceAgir } from './ParaVoceAgir';
 import { AgendasDaEquipe } from './AgendasDaEquipe';
+import { EquipeDaReuniao } from './EquipeDaReuniao';
 import type { ReuniaoSemResultado } from '@/lib/agenda/pendencias';
 import type { TipoDeAgendamento } from '@/lib/agendamento/equipeRegras';
 import {
@@ -88,6 +89,8 @@ export interface MeAgenda {
   podeAgendamentos?: boolean;
   /** Comercial: SDR escolhe o Closer responsável ao agendar. */
   funcaoComercial?: 'sdr' | 'closer' | null;
+  /** Ids da Executoria Financeira: vêm primeiro ao convidar para uma reunião da Financeira. */
+  equipeFinanceira?: string[];
 }
 
 const VISOES: Visao[] = ['dia', '4dias', 'semana', 'mes', 'lista'];
@@ -612,6 +615,27 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
     if (desfazer) toast.success('No-show desfeito');
     else toast.success('Marcada como no-show', { action: { label: 'Desfazer', onClick: () => void noShow({ ...ev, status: 'no_show' }, true) } });
   };
+  // Convidar (ou tirar) pessoas da equipe: grava a lista inteira e manda o convite do Google Agenda.
+  const mudarParticipantes = async (ev: EventoDTO, ids: string[]): Promise<boolean> => {
+    const antes = (ev.participantes ?? []).map((p) => p.id);
+    const res = await fetch(`/api/meetings/${ev.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coHostIds: ids }),
+    });
+    if (!res.ok) {
+      toast.error('Não foi possível atualizar quem participa', { description: await textoErro(res) });
+      return false;
+    }
+    const nome = (id: string) => equipe.find((m) => m.id === id)?.name ?? ev.participantes?.find((p) => p.id === id)?.nome ?? 'Sem nome';
+    const participantes = ids.map((id) => ({ id, nome: nome(id) }));
+    setEventos((lista) => lista.map((e) => (e.id === ev.id ? { ...e, participantes } : e)));
+    setDetalhe((d) => (d && d.evento.id === ev.id ? { ...d, evento: { ...d.evento, participantes } } : d));
+    setVersaoPendencias((v) => v + 1);
+    const novo = ids.find((id) => !antes.includes(id));
+    toast.success(novo ? `Convite enviado para ${nome(novo)} pelo Google Agenda` : 'Participação atualizada');
+    return true;
+  };
   const definirEtapa = async (ev: EventoDTO, etapa: EtapaDaReuniao | null) => {
     const res = await fetch(`/api/agenda/eventos/${ev.id}/etapa`, {
       method: 'POST',
@@ -1050,6 +1074,14 @@ export function AgendaNova({ me }: { me: MeAgenda }) {
           tz={tz}
           cor={corDe(detalhe.evento)}
           meId={me.id}
+          equipeDaReuniao={
+            <EquipeDaReuniao
+              evento={detalhe.evento}
+              equipe={equipe}
+              financeira={me.equipeFinanceira ?? []}
+              mudar={(ids) => mudarParticipantes(detalhe.evento, ids)}
+            />
+          }
           onFechar={() => setDetalhe(null)}
           onEntrar={() => void entrar(detalhe.evento)}
           onCopiarLink={() => void copiarLink(detalhe.evento)}

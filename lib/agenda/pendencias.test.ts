@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { reunioesSemResultado, type LinhaParaPendencia } from './pendencias';
+import {
+  financeiraSemExecutora,
+  reunioesSemResultado,
+  type LinhaParaPendencia,
+} from './pendencias';
 
 const AGORA = new Date('2026-12-29T15:00:00Z');
 const linha = (p: Partial<LinhaParaPendencia>): LinhaParaPendencia => ({
@@ -52,5 +56,37 @@ describe('reunioesSemResultado', () => {
     expect(reunioesSemResultado([linha({ title: '  ' })], new Set(), AGORA)[0].titulo).toBe(
       'Reunião',
     );
+  });
+});
+
+describe('financeiraSemExecutora', () => {
+  it('só as próximas da Financeira, agendadas, sem ninguém convidado; da mais próxima à mais distante', () => {
+    const r = financeiraSemExecutora(
+      [
+        linha({ id: 'longe', scheduled_start_at: '2027-01-20T13:00:00Z', scheduled_end_at: null }),
+        linha({ id: 'perto', scheduled_start_at: '2026-12-30T13:00:00Z', scheduled_end_at: null }),
+        linha({
+          id: 'com-executora',
+          scheduled_start_at: '2026-12-31T13:00:00Z',
+          scheduled_end_at: null,
+        }),
+        linha({
+          id: 'nao-financeira',
+          scheduled_start_at: '2026-12-31T13:00:00Z',
+          scheduled_end_at: null,
+        }),
+        linha({ id: 'passou' }),
+        linha({ id: 'cancelada', status: 'canceled', scheduled_start_at: '2026-12-31T13:00:00Z' }),
+        linha({
+          id: 'alem-de-60-dias',
+          scheduled_start_at: '2027-03-30T13:00:00Z',
+          scheduled_end_at: null,
+        }),
+      ],
+      new Set(['longe', 'perto', 'com-executora', 'passou', 'cancelada', 'alem-de-60-dias']),
+      new Set(['com-executora']),
+      AGORA,
+    );
+    expect(r.map((x) => x.id)).toEqual(['perto', 'longe']);
   });
 });

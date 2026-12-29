@@ -15,6 +15,8 @@ export interface ReuniaoSemResultado {
 
 export interface Pendencias {
   semResultado: ReuniaoSemResultado[];
+  /** Próximas reuniões da Financeira que a pessoa conduz e em que ninguém da equipe foi convidado. */
+  semExecutora: ReuniaoSemResultado[];
   /** Links que precisam da pessoa (null: ela não usa links de agendamento). */
   links: number | null;
 }
@@ -47,6 +49,36 @@ export function reunioesSemResultado(
       return inicio >= limite && fim < agora.getTime();
     })
     .sort((a, b) => Date.parse(b.scheduled_start_at) - Date.parse(a.scheduled_start_at))
+    .map((l) => ({
+      id: l.id,
+      titulo: l.title?.trim() || 'Reunião',
+      cliente: l.cliente?.trim() || null,
+      inicio: new Date(l.scheduled_start_at).toISOString(),
+    }));
+}
+
+/** Quantos dias à frente o "sem executora" olha. */
+export const DIAS_SEM_EXECUTORA = 60;
+
+/**
+ * Reuniões da casa Financeira que ainda vão acontecer, sem ninguém da equipe
+ * convidado além de quem conduz. Da mais próxima para a mais distante.
+ */
+export function financeiraSemExecutora(
+  linhas: LinhaParaPendencia[],
+  daFinanceira: ReadonlySet<string>,
+  comConvidado: ReadonlySet<string>,
+  agora: Date,
+): ReuniaoSemResultado[] {
+  const limite = agora.getTime() + DIAS_SEM_EXECUTORA * 86_400_000;
+  return linhas
+    .filter((l) => {
+      if (l.status !== 'scheduled' || !daFinanceira.has(l.id) || comConvidado.has(l.id))
+        return false;
+      const inicio = Date.parse(l.scheduled_start_at);
+      return inicio >= agora.getTime() && inicio <= limite;
+    })
+    .sort((a, b) => Date.parse(a.scheduled_start_at) - Date.parse(b.scheduled_start_at))
     .map((l) => ({
       id: l.id,
       titulo: l.title?.trim() || 'Reunião',
