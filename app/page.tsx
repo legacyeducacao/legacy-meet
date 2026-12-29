@@ -15,6 +15,14 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { OnboardingSwitch } from '@/components/OnboardingSwitch';
 import { RestritaSwitch } from '@/components/RestritaSwitch';
 import { ROTULO_SETOR, type SetorReuniao } from '@/lib/setorReuniao';
+import { HojeNaAgenda } from '@/components/inicio/HojeNaAgenda';
+
+const FUSO = 'America/Sao_Paulo';
+/** "terça-feira, 29 de dezembro" */
+const hojePorExtenso = () =>
+  new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, weekday: 'long', day: 'numeric', month: 'long' }).format(
+    new Date(),
+  );
 
 type Client = { id: string; name: string };
 
@@ -35,6 +43,9 @@ export default function Page() {
   const [meIsAdmin, setMeIsAdmin] = useState(false);
   const [meIsStaff, setMeIsStaff] = useState(false);
   const [meSector, setMeSector] = useState<string | null>(null);
+  const [meNome, setMeNome] = useState<string | null>(null);
+  const [hoje, setHoje] = useState('');
+  useEffect(() => setHoje(hojePorExtenso()), []);
 
   useEffect(() => {
     fetch('/api/me')
@@ -45,6 +56,7 @@ export default function Page() {
           setMeIsAdmin(!!u.isAdmin);
           setMeIsStaff(!!u.isStaff);
           setMeSector(u.sector ?? null);
+          setMeNome(typeof u.name === 'string' ? u.name.trim().split(/\s+/)[0] || null : null);
         }
       })
       .catch(() => {});
@@ -146,10 +158,15 @@ export default function Page() {
 
   return (
     <AppShell>
-      <div className="flex min-h-[calc(100dvh-9rem)] items-center justify-center">
-        <div className="w-full max-w-xl">
-        <PageHeader title="Seja bem-vindo!" subtitle="Crie uma reunião da Legacy." className="mb-6 animate-in-fade" />
+      <div className="mx-auto w-full max-w-7xl">
+        <PageHeader
+          title={meNome ? `Olá, ${meNome}!` : 'Seja bem-vindo!'}
+          subtitle={hoje ? hoje.charAt(0).toUpperCase() + hoje.slice(1) : 'Crie uma reunião da Legacy.'}
+          className="mb-6 animate-in-fade"
+        />
 
+        {/* No navegador: a nova reunião à esquerda e o dia à direita; no celular, um embaixo do outro. */}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
         <Card className="animate-in-fade stagger-1">
           <CardHeader>
             <CardTitle>Nova reunião</CardTitle>
@@ -177,6 +194,7 @@ export default function Page() {
                 </div>
               )}
 
+              <div className={sector === 'executoria' ? 'grid gap-6 md:grid-cols-2' : ''}>
               {sector === 'executoria' && (
                 <div className="space-y-2">
                   <Label htmlFor="tenant">Cliente</Label>
@@ -213,8 +231,9 @@ export default function Page() {
                 />
                 <p className="text-xs text-muted-foreground">Define o nome da pasta no Drive.</p>
               </div>
+              </div>
 
-              <div className="space-y-4 rounded-lg border border-border/60 bg-muted/30 p-4">
+              <div className="grid gap-x-8 gap-y-4 rounded-lg border border-border/60 bg-muted/30 p-4 sm:grid-cols-2">
                 <div className="flex items-center justify-between gap-4">
                   <Label htmlFor="record" className="cursor-pointer font-normal">
                     Gravar reunião
@@ -234,18 +253,26 @@ export default function Page() {
                 {sector === 'executoria' && (
                   <OnboardingSwitch id="onboarding" checked={onboarding} onChange={setOnboarding} />
                 )}
-                <RestritaSwitch id="restrita" checked={restrita} onChange={setRestrita} />
+                {/* Na grade, a explicação da restrita vai embaixo do nome (o rótulo é flex). */}
+                <div className="[&_label]:flex-col [&_label]:items-start [&_label]:gap-0.5">
+                  <RestritaSwitch id="restrita" checked={restrita} onChange={setRestrita} />
+                </div>
               </div>
 
               {error && <p className="text-sm font-medium text-destructive">{error}</p>}
 
-              <Button type="submit" disabled={busy} className="w-full gap-2">
-                <Video className="h-4 w-4" />
-                {busy ? 'Criando…' : 'Criar reunião'}
-              </Button>
+              <div className="flex justify-end">
+                <Button type="submit" size="lg" disabled={busy} className="w-full gap-2 sm:w-auto sm:min-w-56">
+                  <Video className="h-4 w-4" />
+                  {busy ? 'Criando…' : 'Criar reunião'}
+                </Button>
+              </div>
             </form>
           </CardContent>
         </Card>
+        <div className="animate-in-fade stagger-2 lg:sticky lg:top-6">
+          <HojeNaAgenda />
+        </div>
         </div>
       </div>
     </AppShell>
